@@ -14,6 +14,7 @@ Public Class FormMain
             If LastVersion < 421 Then 'Release 3.00.0.3
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "注意：本版本为测试版本，用户使用产生的所有后果由用户自身承担"))
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "优化：合并上游 2.99.1.1 的安全性与稳定性修复"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(3, "调整：PCL-Fork 说明只在首次启动或版本更新后弹出一次"))
             End If
             If LastVersion < 419 Then 'Release 3.00.0.1
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "注意：本版本为测试版本，用户使用产生的所有后果由用户自身承担"))
@@ -120,6 +121,7 @@ Public Class FormMain
             If LastVersion < 422 Then 'Snapshot 3.00.0.3
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "注意：本版本为测试版本，用户使用产生的所有后果由用户自身承担"))
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "优化：合并上游 2.99.1.1 的安全性与稳定性修复"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(3, "调整：PCL-Fork 说明只在首次启动或版本更新后弹出一次"))
             End If
             If LastVersion < 420 Then 'Snapshot 3.00.0.1
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "注意：本版本为测试版本，用户使用产生的所有后果由用户自身承担"))
@@ -475,9 +477,11 @@ Public Class FormMain
             End Try
             '上报
             Telemetry("启动")
-            '开源版本提示
-            If VersionBranchMain = "OpenSource" Then
-                MyMsgBox($"PCL-Fork 说明：{vbCrLf}- 本版本为第三方基于 PCL 的二次创作，非官方作品，相关后果由使用者自行承担{vbCrLf}- 正版登录：已在界面中隐藏。Minecraft API 只接受经过微软审批的应用注册，自建应用会在最后一步返回 403 Invalid app registration，与网络无关{vbCrLf}- CurseForge：需要自行申请 API Key 并设置环境变量 PCL_CURSEFORGE_API_KEY{vbCrLf}- 启动器更新与联网通知：已移除{vbCrLf}- 主题：已解除限制，全部主题与自定义配色均可直接使用{vbCrLf}- 百宝箱：开发早期用途，功能有限", "PCL-Fork 说明")
+            '开源版本提示：仅在首次启动或版本更新后弹出一次
+            If VersionBranchMain = "OpenSource" AndAlso Settings.Get(Of Integer)("ForkNoticeVersion") < VersionCode Then
+                '先记录再弹窗，避免用户强行结束进程后每次启动都重复弹出
+                Settings.Set("ForkNoticeVersion", VersionCode)
+                MyMsgBox($"PCL-Fork 说明：{vbCrLf}- 本版本为第三方基于 PCL 的二次创作，非官方作品，相关后果由使用者自行承担{vbCrLf}- 正版登录：已在界面中隐藏。Minecraft API 只接受经过微软审批的应用注册，自建应用会在最后一步返回 403 Invalid app registration，与网络无关{vbCrLf}- CurseForge：需要自行申请 API Key 并设置环境变量 PCL_CURSEFORGE_API_KEY{vbCrLf}- 启动器更新与联网通知：已移除{vbCrLf}- 主题：已解除限制，全部主题与自定义配色均可直接使用{vbCrLf}- 百宝箱：开发早期用途，功能有限{vbCrLf}{vbCrLf}本说明只在首次启动或版本更新后出现一次。", "PCL-Fork 说明")
             End If
         End Sub, "初始化", ThreadPriority.Lowest)
 
