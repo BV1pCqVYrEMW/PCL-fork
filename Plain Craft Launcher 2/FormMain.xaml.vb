@@ -11,6 +11,10 @@ Public Class FormMain
         Dim FeatureList As New List(Of KeyValuePair(Of Integer, String))
         '统计更新日志条目
         If BuildType = BuildTypes.Release Then
+            If LastVersion < 421 Then 'Release 3.00.0.3
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "注意：本版本为测试版本，用户使用产生的所有后果由用户自身承担"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "优化：合并上游 2.99.1.1 的安全性与稳定性修复"))
+            End If
             If LastVersion < 419 Then 'Release 3.00.0.1
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "注意：本版本为测试版本，用户使用产生的所有后果由用户自身承担"))
             End If
@@ -113,6 +117,10 @@ Public Class FormMain
             '3：BUG+ IMP* FEAT-
             '2：BUG* IMP-
             '1：BUG-
+            If LastVersion < 422 Then 'Snapshot 3.00.0.3
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "注意：本版本为测试版本，用户使用产生的所有后果由用户自身承担"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "优化：合并上游 2.99.1.1 的安全性与稳定性修复"))
+            End If
             If LastVersion < 420 Then 'Snapshot 3.00.0.1
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "注意：本版本为测试版本，用户使用产生的所有后果由用户自身承担"))
             End If
