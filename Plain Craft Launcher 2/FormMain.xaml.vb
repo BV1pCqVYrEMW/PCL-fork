@@ -15,6 +15,11 @@ Public Class FormMain
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "注意：本版本为测试版本，用户使用产生的所有后果由用户自身承担"))
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "优化：合并上游 2.99.1.1 的安全性与稳定性修复"))
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(3, "调整：PCL-Fork 说明只在首次启动或版本更新后弹出一次"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(2, "修复：从版本缓存加载时读错 Setup.ini 路径，导致卡片类型与星标标记丢失"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(2, "修复：跨平台相同工程的去重条件写反，同一工程可能重复显示"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(3, "修复：帮助页尚未加载时点击侧栏刷新可能导致启动器崩溃"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(2, "修复：Debug 构建导出整合包勾选包含 PCL 时，因本体文件缺失而导出失败"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(1, "删除：主题右键的赞助与反馈入口，以及没有实际功能的土豆码入口"))
             End If
             If LastVersion < 419 Then 'Release 3.00.0.1
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "注意：本版本为测试版本，用户使用产生的所有后果由用户自身承担"))

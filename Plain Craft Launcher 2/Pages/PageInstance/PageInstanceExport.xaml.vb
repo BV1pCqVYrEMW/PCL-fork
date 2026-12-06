@@ -476,10 +476,10 @@ Public Class PageInstanceExport
 #Region "准备 PCL 文件"
 
         If BuildType <> BuildTypes.Release AndAlso IncludePCL Then
-            Loaders.Add(New LoaderTask(Of Integer, Integer)("下载 PCL 正式版",
+            Loaders.Add(New LoaderTask(Of Integer, Integer)("复制 PCL 本体",
             Sub(Loader As LoaderTask(Of Integer, Integer))
-                Dim LatestPCL = DownloadLatestPCL(BuildTypes.Release, Loader)
-                FileUtils.Copy(LatestPCL, CacheFolder & "Plain Craft Launcher.exe")
+                '本分支不提供 PCL 下载，直接复制当前启动器本体
+                FileUtils.Copy(PathExe, CacheFolder & "Plain Craft Launcher.exe")
             End Sub) With {.ProgressWeight = 0.5, .Block = False})
         End If
 

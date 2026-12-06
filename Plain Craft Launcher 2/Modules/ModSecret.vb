@@ -228,11 +228,6 @@ Friend Module ModSecret
         End Get
     End Property
 
-    Public Sub InputPotatoCode(IsUpdating As Boolean)
-    End Sub
-    Friend Sub GeneratePotatoCode()
-    End Sub
-
     ''' <summary>
     ''' 获取设备识别码。
     ''' </summary>

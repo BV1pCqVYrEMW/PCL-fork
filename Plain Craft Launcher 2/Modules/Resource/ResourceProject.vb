@@ -672,7 +672,7 @@ NoSubtitle:
         'Mod 加载器一致
         If ModLoaders <> Project.ModLoaders Then Return False
         '若不为光影，则要求 MC 版本一致
-        If Types <> ResourceTypes.Shader AndAlso Drops.Ordered.SequenceEqual(Project.Drops.Ordered) Then Return False
+        If Types <> ResourceTypes.Shader AndAlso Not Drops.Ordered.SequenceEqual(Project.Drops.Ordered) Then Return False
         '最近更新时间差距在一周以内
         If Math.Abs((LastUpdate - Project.LastUpdate).TotalDays) > 7 Then Return False
         'MCMOD 翻译名 / 原名 / 描述文本 / Slug 的英文部分相同
