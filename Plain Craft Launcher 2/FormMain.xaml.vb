@@ -11,6 +11,15 @@ Public Class FormMain
         Dim FeatureList As New List(Of KeyValuePair(Of Integer, String))
         '统计更新日志条目
         If BuildType = BuildTypes.Release Then
+            If LastVersion < 423 Then 'Release 3.00.0.4
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "注意：本版本为测试版本，用户使用产生的所有后果由用户自身承担"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "优化：合并上游 2.99.2.0 的稳定性修复与新增功能"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(3, "新增：地图下载"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(3, "新增：Mod、整合包等社区资源的简介会自动翻译成中文"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(1, "修复：无法从 CurseForge 下载部分文件"))
+                FeatureCount += 7
+                BugCount += 9
+            End If
             If LastVersion < 421 Then 'Release 3.00.0.3
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "注意：本版本为测试版本，用户使用产生的所有后果由用户自身承担"))
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "优化：合并上游 2.99.1.1 的安全性与稳定性修复"))
@@ -123,6 +132,15 @@ Public Class FormMain
             '3：BUG+ IMP* FEAT-
             '2：BUG* IMP-
             '1：BUG-
+            If LastVersion < 424 Then 'Snapshot 3.00.0.4
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "注意：本版本为测试版本，用户使用产生的所有后果由用户自身承担"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "优化：合并上游 2.99.2.0 的稳定性修复与新增功能"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(3, "新增：地图下载"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(3, "新增：Mod、整合包等社区资源的简介会自动翻译成中文"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(1, "修复：无法从 CurseForge 下载部分文件"))
+                FeatureCount += 7
+                BugCount += 9
+            End If
             If LastVersion < 422 Then 'Snapshot 3.00.0.3
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "注意：本版本为测试版本，用户使用产生的所有后果由用户自身承担"))
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "优化：合并上游 2.99.1.1 的安全性与稳定性修复"))
@@ -1269,6 +1287,7 @@ Public Class FormMain
         DownloadDataPack = 4
         DownloadResourcePack = 5
         DownloadShader = 6
+        DownloadMap = 7
         SetupLaunch = 0
         SetupLink = 1
         SetupUI = 2
