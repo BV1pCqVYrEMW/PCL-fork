@@ -1,0 +1,35 @@
+name: Trigger Release 3.00.0.6
+on:
+  push:
+    paths:
+      - '.github/workflows/trigger-release.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Tag release commit and trigger build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG=v3.00.0.6-fork
+          git config user.name "PCL-Fork Release Bot"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            echo "tag already exists"
+          else
+            git tag "$TAG" HEAD^
+            git push origin "refs/tags/$TAG"
+          fi
+          gh workflow run build.yml --repo "${{ github.repository }}" --ref main -f release_tag="$TAG"
+          sleep 3
+          gh run list --repo "${{ github.repository }}" --workflow build.yml --limit 3
