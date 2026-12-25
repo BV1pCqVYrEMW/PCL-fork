@@ -69,6 +69,11 @@ Public Class PageSetupSystem
         PageOtherAbout.CopyIdentify()
     End Sub
 
+    '检查启动器更新
+    Private Sub BtnSystemUpdate_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnSystemUpdate.Click
+        UpdateCheckByButton()
+    End Sub
+
     '调试模式
     Private Sub CheckDebugMode_Change() Handles CheckDebugMode.Change
         If AniControlEnabled = 0 Then Hint("部分调试信息将在刷新或启动器重启后切换显示！",, False)

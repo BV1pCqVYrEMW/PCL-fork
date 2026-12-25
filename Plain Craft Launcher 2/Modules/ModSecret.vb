@@ -190,8 +190,158 @@ Friend Module ModSecret
 
 #Region "更新"
 
+    '仓库内的更新清单。检查更新按钮会先 GET 此 JSON，再按其 changelog 地址获取完整更新日志。
+    Private Const UpdateJsonUrl As String = "https://raw.githubusercontent.com/BV1pCqVYrEMW/PCL-fork/main/update.json"
+    Private Const UpdateJsonBackupUrl As String = "https://cdn.jsdelivr.net/gh/BV1pCqVYrEMW/PCL-fork@main/update.json"
+    Private Const UpdateReleasePageUrl As String = "https://github.com/BV1pCqVYrEMW/PCL-fork/releases"
+
+    Private IsUpdateChecking As Boolean = False
+
+    ''' <summary>
+    ''' 从版本号文本中解析四段式版本号，失败时返回 Nothing。
+    ''' </summary>
+    Private Function UpdateTryParseVersion(Text As String) As Version
+        If String.IsNullOrWhiteSpace(Text) Then Return Nothing
+        Dim Match = System.Text.RegularExpressions.Regex.Match(Text, "\d+(?:\.\d+){1,3}")
+        If Not Match.Success Then Return Nothing
+        Try
+            Dim Parsed = Version.Parse(Match.Value)
+            Return New Version(Parsed.Major, Parsed.Minor, Math.Max(0, Parsed.Build), Math.Max(0, Parsed.Revision))
+        Catch
+            Return Nothing
+        End Try
+    End Function
+
+    ''' <summary>
+    ''' 为 raw.githubusercontent.com 地址生成 jsDelivr 备用地址，其他地址返回 Nothing。
+    ''' </summary>
+    Private Function UpdateGetBackupUrl(Url As String) As String
+        Const RawPrefix As String = "https://raw.githubusercontent.com/"
+        If Not Url.StartsWithF(RawPrefix, True) Then Return Nothing
+        Dim RelativePath = Url.Substring(RawPrefix.Length)
+        Dim Parts = RelativePath.Split("/"c)
+        If Parts.Length < 4 Then Return Nothing
+        Return $"https://cdn.jsdelivr.net/gh/{Parts(0)}/{Parts(1)}@{Parts(2)}/{String.Join("/", Parts.Skip(3))}"
+    End Function
+
+    Private Function UpdateGetChangelog(ChangelogUrl As String) As String
+        If String.IsNullOrWhiteSpace(ChangelogUrl) Then Return ""
+        ChangelogUrl = ChangelogUrl.Trim()
+        Return NetRequestByClientRetry(ChangelogUrl, Method:=HttpMethod.Get,
+            BackupUrl:=UpdateGetBackupUrl(ChangelogUrl), Accept:="text/plain, text/markdown, */*",
+            Encoding:=Encoding.UTF8, MaxBytes:=2 * 1024 * 1024)
+    End Function
+
+    ''' <summary>
+    ''' 从 changelog.md 中筛出版本号位于 (CurrentVersion, LatestVersion] 的日志分节。
+    ''' </summary>
+    Private Function UpdateExtractChangelog(ChangelogText As String, CurrentVersion As Version, LatestVersion As Version) As String
+        If String.IsNullOrWhiteSpace(ChangelogText) Then Return ""
+        Dim NormalizedText = ChangelogText.Replace(vbCrLf, vbLf).Replace(vbCr, vbLf)
+        Dim Sections As New List(Of String)
+        Dim SectionBuilder As New StringBuilder()
+        Dim InRange As Boolean = False
+        For Each Line In NormalizedText.Split(ChrW(10))
+            Dim Heading = System.Text.RegularExpressions.Regex.Match(Line,
+                "^\s{0,3}#{1,3}\s+(?:v)?(\d+(?:\.\d+){1,3})(?:\s|$|[\(（])")
+            If Heading.Success Then
+                Dim SectionVersion = UpdateTryParseVersion(Heading.Groups(1).Value)
+                If SectionVersion IsNot Nothing Then
+                    If InRange AndAlso SectionBuilder.ToString().Trim().Length > 0 Then
+                        Sections.Add(SectionBuilder.ToString().Trim())
+                    End If
+                    SectionBuilder.Clear()
+                    InRange = SectionVersion.CompareTo(CurrentVersion) > 0 AndAlso SectionVersion.CompareTo(LatestVersion) <= 0
+                End If
+            End If
+            If InRange Then SectionBuilder.Append(Line).Append(vbCrLf)
+        Next
+        If InRange AndAlso SectionBuilder.ToString().Trim().Length > 0 Then
+            Sections.Add(SectionBuilder.ToString().Trim())
+        End If
+        Return String.Join(vbCrLf & vbCrLf, Sections)
+    End Function
+
     Friend Sub UpdateCheckByButton()
-        Hint("该版本中不包含更新功能……")
+        If IsUpdateChecking Then
+            Hint("正在检查更新，请稍候……", Log:=False)
+            Return
+        End If
+        IsUpdateChecking = True
+        Hint("正在检查更新……", Log:=False)
+        RunInThread(
+        Sub()
+            Try
+                Dim CurrentVersion As Version = UpdateTryParseVersion(VersionBaseName)
+                If CurrentVersion Is Nothing Then Throw New Exception("无法识别当前版本号：" & VersionBaseName)
+                Dim RawJson = NetRequestByClientRetry(UpdateJsonUrl, Method:=HttpMethod.Get,
+                    BackupUrl:=UpdateJsonBackupUrl, Accept:="application/json",
+                    RequireJson:=True, Encoding:=Encoding.UTF8, MaxBytes:=512 * 1024)
+                Dim UpdateJson = TryCast(RawJson.DeserializeJson(), JObject)
+                If UpdateJson Is Nothing Then Throw New Exception("更新清单 update.json 不是有效的 JSON 对象")
+                Dim LatestVersion As Version = UpdateTryParseVersion(If(UpdateJson("version")?.ToString, ""))
+                If LatestVersion Is Nothing Then Throw New Exception("update.json 缺少有效的 version 字段")
+                Dim RemoteVersionCode As Integer = 0
+                Integer.TryParse(If(UpdateJson("versionCode")?.ToString, ""), RemoteVersionCode)
+
+                Dim HasUpdate As Boolean = LatestVersion.CompareTo(CurrentVersion) > 0
+                If Not HasUpdate AndAlso LatestVersion.CompareTo(CurrentVersion) = 0 AndAlso RemoteVersionCode > 0 Then
+                    HasUpdate = RemoteVersionCode > VersionCode
+                End If
+                If Not HasUpdate Then
+                    Logger.Info($"检查更新：当前已是最新版本（{VersionBaseName}，update.json 最新为 {LatestVersion}）")
+                    RunInUi(Sub() Hint("当前已是最新版本：" & VersionBaseName, HintType.Green))
+                    Return
+                End If
+
+                Dim ReleaseUrl As String = If(UpdateJson("zipUrl")?.ToString, "").Trim()
+                If Not ReleaseUrl.StartsWithF("https://", True) AndAlso Not ReleaseUrl.StartsWithF("http://", True) Then
+                    ReleaseUrl = UpdateReleasePageUrl
+                End If
+                Dim ChangelogUrl As String = If(UpdateJson("changelog")?.ToString, "").Trim()
+                Dim ChangelogText As String = ""
+                If Not String.IsNullOrWhiteSpace(ChangelogUrl) Then
+                    Try
+                        ChangelogText = UpdateGetChangelog(ChangelogUrl)
+                    Catch ex As Exception
+                        Logger.Warn("检查更新：获取更新日志失败：" & ex.Message)
+                    End Try
+                End If
+                Dim FilteredChangelog = UpdateExtractChangelog(ChangelogText, CurrentVersion, LatestVersion)
+                If String.IsNullOrWhiteSpace(FilteredChangelog) Then
+                    FilteredChangelog = $"（未找到 {VersionBaseName} → {LatestVersion} 的更新日志，请前往 Release 页面查看）"
+                End If
+
+                Dim Builder As New StringBuilder()
+                Builder.AppendLine($"发现新版本：{LatestVersion}")
+                Builder.AppendLine($"当前版本：{VersionBaseName}")
+                Builder.AppendLine()
+                Builder.AppendLine("更新日志（当前版本 → 最新版）：")
+                Builder.AppendLine(FilteredChangelog)
+                Dim MessageText As String = Builder.ToString()
+                Logger.Info($"检查更新：发现新版本 {LatestVersion}（当前 {VersionBaseName}）")
+                RunInUi(
+                Sub()
+                    If MyMsgBox(MessageText, "发现新版本", "前往 Release 下载更新", "暂不更新") = 1 Then
+                        Logger.Info($"检查更新：打开 Release 页面 {ReleaseUrl}")
+                        OpenWebsite(ReleaseUrl)
+                    Else
+                        Logger.Info("检查更新：用户选择暂不更新")
+                    End If
+                End Sub)
+            Catch ex As Exception
+                Logger.Warn(ex, "检查更新失败")
+                Dim ErrorMessage As String = $"检查更新失败：{vbCrLf}{ex.Message}{vbCrLf}{vbCrLf}是否打开 Release 页面查看最新版本？"
+                RunInUi(
+                Sub()
+                    If MyMsgBox(ErrorMessage, "检查更新失败", "打开 Release 页面", "取消", IsWarn:=True) = 1 Then
+                        OpenWebsite(UpdateReleasePageUrl)
+                    End If
+                End Sub)
+            Finally
+                IsUpdateChecking = False
+            End Try
+        End Sub)
     End Sub
 
     Friend IsUpdateWaitingRestart As Boolean = False
