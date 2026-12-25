@@ -54,8 +54,8 @@ Public Class PageInstanceSetup
 
             '服务器
             Dim SavedServerLogin = Settings.Get(Of Integer)("VersionServerLogin", Instance:=PageInstanceLeft.Instance)
-            '本分支隐藏了正版登录（0 = 正版或离线，1 = 仅正版），统一回退到离线登录
-            If SavedServerLogin = 0 OrElse SavedServerLogin = 1 Then
+            '本分支隐藏了正版登录（0 = 正版或离线，1 = 仅正版），统一回退到离线登录；越界值同样兜底
+            If SavedServerLogin < 0 OrElse SavedServerLogin > 4 OrElse SavedServerLogin = 0 OrElse SavedServerLogin = 1 Then
                 SavedServerLogin = 2
                 Settings.Set("VersionServerLogin", 2, Instance:=PageInstanceLeft.Instance)
             End If
