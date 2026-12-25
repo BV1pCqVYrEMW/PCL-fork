@@ -242,7 +242,7 @@ jobs:
             RANGE="${TAG}"
             echo "未找到上一版本标签，使用当前标签历史"
           fi
-          CHANGES=$(git log --no-merges --pretty=format:'- %s' "$RANGE" | grep -vE '^- (chore: 自动更新 update\.json|chore: 清理临时)' || true)
+          CHANGES=$(git log --no-merges --pretty=format:'- %s' "$RANGE" | grep -vE '^- (chore: 自动更新 update\.json|chore: 清理临时|chore: 临时触发|chore: 移除临时|chore: 应用自动更新)' || true)
           if [ -z "$CHANGES" ]; then CHANGES="- 例行更新"; fi
           printf '%s\n' "$CHANGES" > /tmp/changes.md
           cat > /tmp/release_notes.md <<EOF
