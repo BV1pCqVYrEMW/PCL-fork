@@ -18,6 +18,12 @@
 
 <br/>
 
+### 自动构建与更新清单
+
+- 推送 `build-*` 标签：仅触发 Debug/Release 构建并上传构建产物。
+- 推送 `vX.X.X-fork` 标签（且源码 `VersionBaseName` 为 `X.X.X`）：自动完成 Debug/Release 构建、创建预发布，并更新 `main` 分支的 `update.json`；若 `changelog.md` 尚无该版本记录，会自动追加。
+- 也可在 Actions 页面手动运行 Build 并填写 `release_tag`（例如 `v3.00.0.6-fork`）来复用发布与更新清单流程。
+
 ### 相关资源
 - [PCL 下载](https://meloong.com/pcl)：下载可免费使用的正式版 PCL！
 - [PCL 功能投票](https://github.com/Meloong-Git/PCL/discussions/2)：来参加投票吧，开发者会优先处理票数较高的项目！

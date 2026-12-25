@@ -1,11 +1,17 @@
 name: Build
 on:
-  # 网页 Actions 页面手动触发
+  # 网页 Actions 页面手动触发；可填写 release_tag 复用发布与更新清单流程
   workflow_dispatch:
-  # 推送形如 build-xxxx 的 tag 即触发构建（普通分支推送不会触发）
+    inputs:
+      release_tag:
+        description: '可选：发布标签（如 v3.00.0.6-fork）；留空则仅构建'
+        required: false
+        type: string
+  # 推送 build-xxxx 仅构建；推送 v*-fork 自动构建、发布并更新 update.json
   push:
     tags:
       - 'build-*'
+      - 'v*-fork'
 
 jobs:
   cleanup:
@@ -138,8 +144,184 @@ jobs:
     - name: Build
       run: msbuild "Plain Craft Launcher 2\Plain Craft Launcher 2.vbproj" -p:Configuration=${{ matrix.configuration }}
 
+    - name: Rename Debug Build Output
+      if: matrix.configuration == 'Debug'
+      shell: pwsh
+      run: |
+        Copy-Item "Plain Craft Launcher 2\obj\Debug\Plain Craft Launcher 2.exe" "Plain Craft Launcher 2\obj\Debug\Plain Craft Launcher 2_Debug.exe" -Force
+
     - name: Upload a Build Artifact
       uses: actions/upload-artifact@v7
       with:
         name: ${{ matrix.configuration }} ${{ env.describe }}
-        path: Plain Craft Launcher 2\obj\${{ matrix.configuration }}\Plain Craft Launcher 2.exe
+        path: Plain Craft Launcher 2\obj\${{ matrix.configuration }}\Plain Craft Launcher 2${{ matrix.configuration == 'Debug' && '_Debug' || '' }}.exe
+
+  publish:
+    name: Publish & Update update.json
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+
+    steps:
+      - name: Resolve release tag
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.release_tag }}"
+          if [ -z "$TAG" ]; then TAG="${GITHUB_REF_NAME}"; fi
+          case "$TAG" in
+            v*-fork) ;;
+            *) echo "::error::发布标签必须形如 vX.X.X-fork：$TAG"; exit 1 ;;
+          esac
+          VERSION="${TAG#v}"
+          VERSION="${VERSION%-fork}"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "发布标签：$TAG，版本：$VERSION"
+
+      - name: Checkout main
+        uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Validate version and resolve versionCode
+        run: |
+          set -euo pipefail
+          SOURCE_VERSION=$(sed -n 's/.*VersionBaseName As String = "\([^"]*\)".*/\1/p' "Plain Craft Launcher 2/Modules/Base/ModBase.vb" | head -n1)
+          if [ -z "$SOURCE_VERSION" ]; then echo "::error::未能读取源码 VersionBaseName"; exit 1; fi
+          if [ "$SOURCE_VERSION" != "$VERSION" ]; then
+            echo "::error::标签版本 ${VERSION} 与源码 VersionBaseName ${SOURCE_VERSION} 不一致，请先同步版本号"
+            exit 1
+          fi
+          VERSION_CODE=$(grep -m1 -oE 'Public Const VersionCode As Integer = [0-9]+' "Plain Craft Launcher 2/Modules/Base/ModBase.vb" | grep -oE '[0-9]+$')
+          if [ -z "$VERSION_CODE" ]; then echo "::error::未能读取 VersionCode"; exit 1; fi
+          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "源码版本：${SOURCE_VERSION}，VersionCode：${VERSION_CODE}"
+
+      - name: Download build artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          rm -rf dist release_assets
+          mkdir -p dist release_assets
+          gh run download "${{ github.run_id }}" --repo "$REPO" --dir dist
+          find dist -type f -name "*.exe" -print0 | while IFS= read -r -d '' f; do
+            artifact_dir=$(basename "$(dirname "$f")")
+            case "$artifact_dir" in
+              Debug*) out="Plain Craft Launcher 2_Debug.exe" ;;
+              Release*) out="Plain Craft Launcher 2.exe" ;;
+              *) out="Plain Craft Launcher 2_${artifact_dir// /-}.exe" ;;
+            esac
+            cp "$f" "release_assets/${out}"
+            echo "产物：${out}"
+          done
+          if [ ! -f "release_assets/Plain Craft Launcher 2_Debug.exe" ] || [ ! -f "release_assets/Plain Craft Launcher 2.exe" ]; then
+            echo "::error::未找到完整的 Debug/Release 构建产物"
+            ls -la dist release_assets
+            exit 1
+          fi
+          ls -lh release_assets
+          (cd release_assets && sha256sum *.exe > SHA256SUMS.txt)
+
+      - name: Prepare release notes and changelog entry
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          PREV_TAG=$(git tag --list 'v*-fork' --sort=-v:refname | grep -vx "$TAG" | head -n1 || true)
+          if [ -n "$PREV_TAG" ]; then
+            RANGE="${PREV_TAG}..${TAG}"
+            echo "上一版本标签：${PREV_TAG}"
+          else
+            RANGE="${TAG}"
+            echo "未找到上一版本标签，使用当前标签历史"
+          fi
+          CHANGES=$(git log --no-merges --pretty=format:'- %s' "$RANGE" | grep -vE '^- (chore: 自动更新 update\.json|chore: 清理临时)' || true)
+          if [ -z "$CHANGES" ]; then CHANGES="- 例行更新"; fi
+          printf '%s\n' "$CHANGES" > /tmp/changes.md
+          cat > /tmp/release_notes.md <<EOF
+          ## PCL-Fork ${VERSION}（预发布）
+          基于 PCL 的第三方二次创作版本，**非官方作品**。原作者：龙腾猫跃（LTCat），请优先支持[官方版本](https://meloong.com/pcl)。
+
+          对应提交：\`${GITHUB_SHA}\`
+          构建工作流：Build #${GITHUB_RUN_ID}（https://github.com/${REPO}/actions/runs/${GITHUB_RUN_ID}）
+
+          ### 本版改动
+          ${CHANGES}
+
+          ### 使用说明
+          - 正版登录已隐藏（Minecraft API 对未审批应用返回 403），请使用离线登录或 authlib-injector 外置登录
+          - 产物未做代码签名，启动时可能出现 SmartScreen 提示，属正常现象
+          - Release 包为正式编译配置，Debug 包含调试信息
+
+          ### 免责声明
+          本版本为预发布测试版本，用户使用产生的所有后果由用户自身承担。
+          EOF
+          cat /tmp/release_notes.md
+
+      - name: Create GitHub Release if missing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            echo "Release ${TAG} 已存在，跳过创建"
+          else
+            gh release create "$TAG" release_assets/* \
+              --repo "$REPO" --prerelease \
+              --title "PCL-Fork ${VERSION}（预发布）" \
+              --notes-file /tmp/release_notes.md
+            echo "已创建预发布：https://github.com/${REPO}/releases/tag/${TAG}"
+          fi
+
+      - name: Update update.json and changelog.md on main
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          git config user.name "PCL-Fork Release Bot"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git rebase origin/main
+          python3 - "$VERSION" "$VERSION_CODE" "$TAG" "$REPO" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          version, version_code, tag, repo = sys.argv[1:5]
+          update = {
+              "version": version,
+              "versionCode": int(version_code),
+              "zipUrl": f"https://github.com/{repo}/releases/tag/{tag}",
+              "changelog": f"https://raw.githubusercontent.com/{repo}/main/changelog.md",
+          }
+          Path("update.json").write_text(json.dumps(update, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          PY
+          if ! grep -qE "^##[[:space:]]+${VERSION}([（(]|$)" changelog.md; then
+            TODAY=$(TZ=Asia/Shanghai date +%F)
+            {
+              printf '## %s（%s）\n' "$VERSION" "$TODAY"
+              cat /tmp/changes.md
+              echo
+              cat changelog.md
+            } > /tmp/changelog.new
+            mv /tmp/changelog.new changelog.md
+            echo "已向 changelog.md 顶部追加 ${VERSION} 更新日志"
+          else
+            echo "changelog.md 已包含 ${VERSION} 的更新日志，跳过追加"
+          fi
+          if git diff --quiet -- update.json changelog.md; then
+            echo "update.json 与 changelog.md 无变化，无需提交"
+          else
+            git add update.json changelog.md
+            git commit -m "chore: 自动更新 update.json 至 ${TAG} [skip ci]"
+            git push origin HEAD:main
+            echo "已推送更新清单：https://raw.githubusercontent.com/${REPO}/main/update.json"
+          fi
