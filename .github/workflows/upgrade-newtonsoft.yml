@@ -1,0 +1,49 @@
+name: Upgrade Newtonsoft.Json
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/upgrade-newtonsoft.yml'
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  upgrade:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: true
+
+      - name: Download and replace Newtonsoft.Json 13.0.4
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/newtonsoft.nupkg https://api.nuget.org/v3-flatcontainer/newtonsoft.json/13.0.4/newtonsoft.json.13.0.4.nupkg
+          unzip -o -q /tmp/newtonsoft.nupkg lib/net45/Newtonsoft.Json.dll -d /tmp/newtonsoft134
+          cp /tmp/newtonsoft134/lib/net45/Newtonsoft.Json.dll "Plain Craft Launcher 2/Resources/Newtonsoft.Json.dll"
+          git config user.name "PCL-Fork Audit Bot"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add "Plain Craft Launcher 2/Resources/Newtonsoft.Json.dll"
+          git commit -m "deps: 升级 Newtonsoft.Json 至 13.0.4"
+          git push origin HEAD:main
+
+      - name: Clean temporary workflow
+        run: |
+          set -euo pipefail
+          git rm .github/workflows/upgrade-newtonsoft.yml
+          git commit -m "chore: 清理临时依赖升级工作流"
+          git push origin HEAD:main
+
+      - name: Trigger build workflow
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run build.yml --ref main
+          sleep 3
+          gh run list --workflow build.yml --limit 3
