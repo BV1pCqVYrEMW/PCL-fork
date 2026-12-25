@@ -1,5 +1,10 @@
 # PCL-Fork 更新日志
 
+## 3.00.0.6（2026-12-25）
+- 修正构建产物命名：Release 版为 `Plain Craft Launcher 2.exe`，Debug 版为 `Plain Craft Launcher 2_Debug.exe`
+- 推送 `v*-fork` 标签或手动触发 `release_tag` 时，构建工作流自动创建预发布并更新仓库 `main` 分支的 `update.json`
+- 若 `changelog.md` 尚无该版本记录，发布流程会自动追加对应版本的更新说明
+
 ## 3.00.0.5（2026-12-25）
 - 新增「检查更新」功能：关于页面与系统设置页面重新提供「检查更新」按钮
 - 检查更新改为读取仓库根目录的 `update.json`（包含 `version`、`versionCode`、`zipUrl`、`changelog` 字段），并支持 jsDelivr 备用地址

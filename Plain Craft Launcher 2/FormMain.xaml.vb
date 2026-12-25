@@ -11,6 +11,12 @@ Public Class FormMain
         Dim FeatureList As New List(Of KeyValuePair(Of Integer, String))
         '统计更新日志条目
         If BuildType = BuildTypes.Release Then
+            If LastVersion < 425 Then 'Release 3.00.0.6
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "优化：发布流程将自动创建预发布并更新 update.json 与更新日志"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(3, "调整：Release 产物命名为 Plain Craft Launcher 2.exe，Debug 产物命名为 Plain Craft Launcher 2_Debug.exe"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "注意：本版本为测试版本，用户使用产生的所有后果由用户自身承担"))
+                FeatureCount += 1
+            End If
             If LastVersion < 424 Then 'Release 3.00.0.5
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "新增：检查更新功能，可读取仓库 update.json 并查看完整更新日志"))
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "注意：本版本为测试版本，用户使用产生的所有后果由用户自身承担"))
@@ -137,6 +143,12 @@ Public Class FormMain
             '3：BUG+ IMP* FEAT-
             '2：BUG* IMP-
             '1：BUG-
+            If LastVersion < 426 Then 'Snapshot 3.00.0.6
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "优化：发布流程将自动创建预发布并更新 update.json 与更新日志"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(3, "调整：Release 产物命名为 Plain Craft Launcher 2.exe，Debug 产物命名为 Plain Craft Launcher 2_Debug.exe"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "注意：本版本为测试版本，用户使用产生的所有后果由用户自身承担"))
+                FeatureCount += 1
+            End If
             If LastVersion < 425 Then 'Snapshot 3.00.0.5
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "新增：检查更新功能，可读取仓库 update.json 并查看完整更新日志"))
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "注意：本版本为测试版本，用户使用产生的所有后果由用户自身承担"))

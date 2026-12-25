@@ -5,7 +5,7 @@
 > 本仓库与官方无任何隶属关系，官方不对本分支的任何问题负责。
 > 若需反馈 PCL 本身的问题，请前往[官方仓库](https://github.com/Meloong-Git/PCL/issues)。
 
-本分支的修改包括：合并上游 2.99.2.0 的稳定性修复并保留 Minecraft 下载与整合包安装能力、隐藏正版登录入口、解除主题限制、支持通过「检查更新」按钮读取仓库 `update.json` 并查看完整更新日志（当前版本 3.00.0.5）。自定义项说明见下列章节。
+本分支的修改包括：合并上游 2.99.2.0 的稳定性修复并保留 Minecraft 下载与整合包安装能力、隐藏正版登录入口、解除主题限制、支持通过「检查更新」按钮读取仓库 `update.json` 并查看完整更新日志（当前版本 3.00.0.6）。自定义项说明见下列章节。
 
 [![Stars](https://img.shields.io/github/stars/Meloong-Git/PCL?style=flat&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZlcnNpb249IjEiIHdpZHRoPSIxNiIgaGVpZ2h0PSIxNiI+PHBhdGggZD0iTTggLjI1YS43NS43NSAwIDAgMSAuNjczLjQxOGwxLjg4MiAzLjgxNSA0LjIxLjYxMmEuNzUuNzUgMCAwIDEgLjQxNiAxLjI3OWwtMy4wNDYgMi45Ny43MTkgNC4xOTJhLjc1MS43NTEgMCAwIDEtMS4wODguNzkxTDggMTIuMzQ3bC0zLjc2NiAxLjk4YS43NS43NSAwIDAgMS0xLjA4OC0uNzlsLjcyLTQuMTk0TC44MTggNi4zNzRhLjc1Ljc1IDAgMCAxIC40MTYtMS4yOGw0LjIxLS42MTFMNy4zMjcuNjY4QS43NS43NSAwIDAgMSA4IC4yNVoiIGZpbGw9IiNlYWM1NGYiLz48L3N2Zz4=&logoSize=auto&label=Stars&labelColor=444444&color=eac54f)](https://github.com/Meloong-Git/PCL/)
 [![Issues](https://img.shields.io/github/issues/Meloong-Git/PCL?style=flat&label=Issues&labelColor=444444&color=1F883D)](https://github.com/Meloong-Git/PCL/issues)
@@ -22,6 +22,7 @@
 
 - 推送 `build-*` 标签：仅触发 Debug/Release 构建并上传构建产物。
 - 推送 `vX.X.X-fork` 标签（且源码 `VersionBaseName` 为 `X.X.X`）：自动完成 Debug/Release 构建、创建预发布，并更新 `main` 分支的 `update.json`；若 `changelog.md` 尚无该版本记录，会自动追加。
+- Release 产物命名为 `Plain Craft Launcher 2.exe`，Debug 产物命名为 `Plain Craft Launcher 2_Debug.exe`。
 - 也可在 Actions 页面手动运行 Build 并填写 `release_tag`（例如 `v3.00.0.6-fork`）来复用发布与更新清单流程。
 
 ### 相关资源
