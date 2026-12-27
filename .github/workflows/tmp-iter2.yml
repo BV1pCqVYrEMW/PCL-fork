@@ -1,0 +1,91 @@
+name: Iterate Prebuild
+on:
+  push:
+    paths:
+      - '.github/workflows/tmp-iter2.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+jobs:
+  iterate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply patch and push
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          git reset --hard origin/main
+          echo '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' | base64 -d | gunzip > /tmp/iter.patch
+          git apply --check /tmp/iter.patch
+          git apply /tmp/iter.patch
+          git config user.name "PCL-Fork Release Bot"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A -- . ':(exclude).github/workflows'
+          if git diff --cached --quiet; then echo 'no changes'; exit 1; fi
+          git commit -m "feat: 可信更新链"
+          for i in 1 2 3; do
+            if git push origin HEAD:main; then break; fi
+            git fetch origin main && git rebase origin/main
+          done
+          git push origin HEAD:main
+      - name: Trigger prebuild and wait
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          HEAD_SHA=$(git rev-parse HEAD)
+          gh workflow run build.yml --repo "${{ github.repository }}" --ref main
+          RUN_ID=""
+          for i in $(seq 1 30); do
+            RUN_ID=$(gh run list --repo "${{ github.repository }}" --workflow build.yml --limit 8 --json databaseId,headSha --jq ".[] | select(.headSha == \"$HEAD_SHA\") | .databaseId" | head -n1 || true)
+            [ -n "$RUN_ID" ] && break
+            sleep 2
+          done
+          if [ -z "$RUN_ID" ]; then
+            RUN_ID=$(gh run list --repo "${{ github.repository }}" --workflow build.yml --limit 1 --json databaseId --jq '.[0].databaseId')
+          fi
+          echo "BUILD_RUN_ID=$RUN_ID" >> "$GITHUB_ENV"
+          echo "Prebuild run: $RUN_ID"
+          gh run watch "$RUN_ID" --repo "${{ github.repository }}" --exit-status
+      - name: Download prebuild artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          rm -rf dist && mkdir -p dist
+          gh run download "$BUILD_RUN_ID" --repo "${{ github.repository }}" --dir dist
+          find dist -type f -name '*.exe' -print
+      - name: Publish prebuild branch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/prebuild-out && mkdir -p /tmp/prebuild-out
+          find dist -type f -name '*.exe' -print0 | while IFS= read -r -d '' f; do
+            artifact_dir=$(basename "$(dirname "$f")")
+            case "$artifact_dir" in
+              Debug*) out="Plain Craft Launcher 2_Debug.exe" ;;
+              Release*) out="Plain Craft Launcher 2.exe" ;;
+              *) out="Plain Craft Launcher 2_${artifact_dir// /-}.exe" ;;
+            esac
+            cp "$f" "/tmp/prebuild-out/${out}"
+          done
+          if [ ! -f "/tmp/prebuild-out/Plain Craft Launcher 2.exe" ] || [ ! -f "/tmp/prebuild-out/Plain Craft Launcher 2_Debug.exe" ]; then
+            echo 'missing prebuild exe'; ls -R dist; exit 1
+          fi
+          cd /tmp/prebuild-out
+          sha256sum *.exe > SHA256SUMS.txt
+          git init -q
+          git checkout -qb prebuild
+          git config user.name "PCL-Fork Release Bot"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "prebuild $HEAD_SHA"
+          git push --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git" prebuild:refs/heads/prebuild
