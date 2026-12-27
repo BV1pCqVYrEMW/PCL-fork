@@ -7,11 +7,13 @@ on:
         description: '可选：发布标签（如 v3.00.1.0-fork）；留空则仅构建，不发布 Release'
         required: false
         type: string
-  # 推送 build-xxxx 仅构建；推送 v*-fork 自动构建、发布并更新 update.json
+  # 推送 build-xxxx 仅构建；推送 v*-fork 或 release/v*-fork 分支自动构建、发布并更新 update.json
   push:
     tags:
       - 'build-*'
       - 'v*-fork'
+    branches:
+      - 'release/v*-fork'
 
 jobs:
   cleanup:
@@ -109,7 +111,7 @@ jobs:
   publish:
     name: Publish Stable Release & Update update.json
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/release/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
     runs-on: ubuntu-latest
     permissions:
       contents: write

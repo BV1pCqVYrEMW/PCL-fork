@@ -49,6 +49,7 @@ trap 'on_exit $?' EXIT
 
 stage "校验标签与版本"
 TAG="${INPUT_TAG:-${GITHUB_REF_NAME}}"
+TAG="${TAG#release/}"
 case "$TAG" in
   v*-fork) ;;
   *) echo "::error::发布标签必须形如 vX.X.X-fork：$TAG"; exit 1 ;;
@@ -113,11 +114,12 @@ fi
 CHANGES=$(git log --no-merges --pretty=format:'- %s' "$RANGE" | grep -vE '^- (chore: 自动更新 update\.json|chore: 清理临时|chore: 临时触发|chore: 移除临时|chore: 应用自动更新)' || true)
 if [ -z "$CHANGES" ]; then CHANGES="- 例行更新"; fi
 printf '%s\n' "$CHANGES" > /tmp/changes.md
+RELEASE_COMMIT=$(git rev-parse HEAD)
 cat > /tmp/release_notes.md <<EOF
 ## PCL-Fork ${VERSION}（正式版）
 基于 PCL 的第三方二次创作版本，**非官方作品**。原作者：龙腾猫跃（LTCat），请优先支持[官方版本](https://meloong.com/pcl)。
 
-对应提交：\`${GITHUB_SHA}\`
+对应提交：\`${RELEASE_COMMIT}\`
 构建工作流：Build #${GITHUB_RUN_ID}（https://github.com/${REPO}/actions/runs/${GITHUB_RUN_ID}）
 
 ### 本版改动
@@ -144,7 +146,7 @@ else
       --notes-file /tmp/release_notes.md
   else
     gh release create "$TAG" release_assets/* \
-      --repo "$REPO" --target "${GITHUB_SHA}" --latest \
+      --repo "$REPO" --target main --latest \
       --title "PCL-Fork ${VERSION}（正式版）" \
       --notes-file /tmp/release_notes.md
   fi
