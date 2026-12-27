@@ -298,6 +298,15 @@ Friend Module ModSecret
                 If Not ReleaseUrl.StartsWithF("https://", True) AndAlso Not ReleaseUrl.StartsWithF("http://", True) Then
                     ReleaseUrl = UpdateReleasePageUrl
                 End If
+                Dim UpdateChannel As String = ForkUpdateChannelOrDefault(If(UpdateJson("channel")?.ToString, ""))
+                Dim ShaNode = TryCast(UpdateJson("sha256"), JObject)
+                Dim ReleaseSha256 As String = If(ShaNode?("release")?.ToString, "").Trim()
+                Dim DebugSha256 As String = If(ShaNode?("debug")?.ToString, "").Trim()
+                Dim ManifestChecks = ForkValidateUpdateManifest(VersionBaseName, If(UpdateJson("version")?.ToString, ""), RemoteVersionCode, ReleaseUrl, UpdateChannel, ReleaseSha256, DebugSha256)
+                For Each CheckItem In ManifestChecks
+                    If CheckItem.Level = "error" Then Logger.Warn("检查更新：更新清单校验失败：" & CheckItem.Message)
+                Next
+                Logger.Info($"检查更新：清单校验完成，通道 {UpdateChannel}，Release SHA256={ReleaseSha256}，Debug SHA256={DebugSha256}")
                 Dim ChangelogUrl As String = If(UpdateJson("changelog")?.ToString, "").Trim()
                 Dim ChangelogText As String = ""
                 If Not String.IsNullOrWhiteSpace(ChangelogUrl) Then
@@ -315,6 +324,9 @@ Friend Module ModSecret
                 Dim Builder As New StringBuilder()
                 Builder.AppendLine($"发现新版本：{LatestVersion}")
                 Builder.AppendLine($"当前版本：{VersionBaseName}")
+                Builder.AppendLine($"更新通道：{UpdateChannel}")
+                Dim NormalizedReleaseSha = ForkNormalizeSha256(ReleaseSha256)
+                If NormalizedReleaseSha.Length = 64 Then Builder.AppendLine($"Release SHA256：{NormalizedReleaseSha.Substring(0, 16)}…")
                 Builder.AppendLine()
                 Builder.AppendLine("更新日志（当前版本 → 最新版）：")
                 Builder.AppendLine(FilteredChangelog)
