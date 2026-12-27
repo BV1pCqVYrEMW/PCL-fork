@@ -260,6 +260,7 @@
     <Compile Include="Modules\Fork\ForkDownload.vb" />
     <Compile Include="Modules\Fork\ForkCli.vb" />
     <Compile Include="Modules\Fork\ForkExtensibility.vb" />
+    <Compile Include="Modules\Fork\ForkDiagnose.vb" />
     <Compile Include="Modules\ModSecret.vb" />
     <Compile Include="Pages\PageDownload\Resource\PageResource.xaml.vb">
       <DependentUpon>PageResource.xaml</DependentUpon>

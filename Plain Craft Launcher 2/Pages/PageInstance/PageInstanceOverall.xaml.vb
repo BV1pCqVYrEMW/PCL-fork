@@ -1,4 +1,4 @@
-Public Class PageInstanceOverall
+﻿Public Class PageInstanceOverall
 
     Private IsLoad As Boolean = False
     Private Sub PageSetupLaunch_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
@@ -360,6 +360,39 @@ Public Class PageInstanceOverall
                 End Sub)
             Catch ex As Exception
                 Logger.Error(ex, $"Mod 依赖预检失败（{Instance.Name}）", LogBehavior.Alert)
+            End Try
+        End Sub)
+    End Sub
+
+
+    '隐私优先本地智能诊断
+    Private Sub BtnManageDiagnose_Click(sender As Object, e As EventArgs) Handles BtnManageDiagnose.Click
+        Dim Instance As McInstance = PageInstanceLeft.Instance
+        If Instance Is Nothing Then Return
+        Hint("正在进行本地智能诊断（离线、脱敏）……", Log:=False)
+        RunInThread(
+        Sub()
+            Try
+                Dim Report = ForkDiagnoseInstance(Instance.PathVersion, Instance.PathIndie)
+                Logger.Info("本地智能诊断：" & vbCrLf & Report.ToSummary())
+                RunInUi(
+                Sub()
+                    Dim Choice = MyMsgBox(Report.ToSummary(), "本地智能诊断", "导出脱敏报告", "关闭", IsWarn:=Report.ErrorCount > 0)
+                    If Choice <> 1 Then Return
+                    Try
+                        Dim SavePath As String = Dialogs.SaveFile("保存脱敏诊断报告", Instance.Name & "-diagnosis.json", filter:={("json", "脱敏诊断报告")})
+                        If String.IsNullOrWhiteSpace(SavePath) Then Return
+                        If ForkDiagnoseExportJson(Report, SavePath) Then
+                            Hint("已导出脱敏诊断报告：" & SavePath, HintType.Green)
+                        Else
+                            Hint("导出诊断报告失败", HintType.Red)
+                        End If
+                    Catch ex As Exception
+                        Logger.Error(ex, "导出脱敏诊断报告失败", LogBehavior.Alert)
+                    End Try
+                End Sub)
+            Catch ex As Exception
+                Logger.Error(ex, $"本地智能诊断失败（{Instance.Name}）", LogBehavior.Alert)
             End Try
         End Sub)
     End Sub

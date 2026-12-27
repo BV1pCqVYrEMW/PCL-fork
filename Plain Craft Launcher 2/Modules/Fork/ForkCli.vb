@@ -116,6 +116,8 @@ Public Module ForkCli
             Case "extensions" : Return ForkCliCmdExtensions(args, AppVersion, AppVersionCode)
             Case "workflow-run" : Return ForkCliCmdWorkflowRun(args, AppVersion, AppVersionCode)
             Case "workflow-list" : Return ForkCliCmdWorkflowList(args)
+            Case "diagnose" : Return ForkCliCmdDiagnose(args)
+            Case "diagnose-scan" : Return ForkCliCmdDiagnoseScan(args)
             Case "batch" : Return ForkCliCmdBatch(args, AppVersion, AppVersionCode)
             Case Else
                 Return ForkCliUsageError(Cmd, "未知子命令：" & Command & "，使用 --fork-cli help 查看用法")
@@ -147,6 +149,8 @@ Public Module ForkCli
             "  extensions list|enable|disable|run-hook ... [--root <目录>]   本地声明式扩展管理",
             "  workflow-run <工作流.json> [--context <变量.json>]  执行声明式工作流",
             "  workflow-list [--root <目录>]                   列出本地工作流文件",
+            "  diagnose <实例目录> [--game <目录>] [--export <文件>]  隐私优先本地智能诊断（离线、脱敏）",
+            "  diagnose-scan <versions目录> [--game <目录>]    批量本地诊断多个实例",
             "  batch <请求文件|-> [--out <文件>]                批处理 JSON 自动化请求（- 表示标准输入）",
             "",
             "退出码：0 成功；1 检查未通过或业务失败；2 用法/参数错误；3 内部错误。",
@@ -183,7 +187,7 @@ Public Module ForkCli
         Root("commands") = ForkCliCommandCatalog()
         Root("features") = New JArray("trusted-update-chain", "instance-health-rescue", "reproducible-manifest",
                                       "mod-dependency-graph", "headless-cli", "batch-automation",
-                                      "download-scheduler-shared-cache", "theme-plugin-workflow-extensions")
+                                      "download-scheduler-shared-cache", "theme-plugin-workflow-extensions", "privacy-local-diagnosis")
         Dim ExitCodes As New JObject()
         ExitCodes("success") = 0
         ExitCodes("checkFailed") = 1
@@ -419,6 +423,54 @@ Public Module ForkCli
         Root("blobCount") = Stats.BlobCount
         Root("summary") = $"已清理共享下载缓存，释放 {Removed} 字节"
         Return New ForkCliOutcome With {.Command = "cache-clear", .Ok = True, .ExitCode = 0, .Result = Root}
+    End Function
+
+    Private Function ForkCliCmdDiagnose(args As String()) As ForkCliOutcome
+        Dim Options = ForkCliParse(args)
+        If Options.HasUnknownOption("--game", "--export") OrElse Options.HasUnknownFlag() Then Return ForkCliUsageError("diagnose", "diagnose 仅支持 --game <目录> 与 --export <文件>")
+        If Options.Positionals.Count <> 1 Then Return ForkCliUsageError("diagnose", "用法：diagnose <实例目录> [--game <目录>] [--export <文件>]")
+        Dim InstanceDir = Options.Positionals(0)
+        If Not Directory.Exists(InstanceDir) Then Return ForkCliBusinessError("diagnose", "实例目录不存在：" & InstanceDir)
+        Dim Report = ForkDiagnoseInstance(InstanceDir, Options.Value("--game"))
+        Dim ExportPath = Options.Value("--export")
+        If Not String.IsNullOrWhiteSpace(ExportPath) Then
+            If Not ForkDiagnoseExportJson(Report, ExportPath) Then Return ForkCliBusinessError("diagnose", "无法写出诊断报告：" & ExportPath)
+            Report.Findings.Add(New ForkDiagnosisFinding With {
+                .Code = "REPORT_EXPORTED", .Severity = "info", .Title = "已导出脱敏诊断报告",
+                .Evidence = "报告已写入指定文件（仅保存在本机）", .Suggestion = "可直接分享该脱敏 JSON 文件，不会泄露本机路径与账号信息。",
+                .Confidence = 100, .Source = "diagnose"
+            })
+        End If
+        Dim Json = Report.ToJson()
+        Dim OkAll = Report.Status <> "critical"
+        Return New ForkCliOutcome With {.Command = "diagnose", .Ok = OkAll, .ExitCode = If(OkAll, 0, 1), .Result = Json}
+    End Function
+
+    Private Function ForkCliCmdDiagnoseScan(args As String()) As ForkCliOutcome
+        Dim Options = ForkCliParse(args)
+        If Options.HasUnknownOption("--game") OrElse Options.HasUnknownFlag() Then Return ForkCliUsageError("diagnose-scan", "diagnose-scan 仅支持 --game <目录>")
+        If Options.Positionals.Count <> 1 Then Return ForkCliUsageError("diagnose-scan", "用法：diagnose-scan <versions目录> [--game <目录>]")
+        Dim VersionsDir = Options.Positionals(0)
+        If Not Directory.Exists(VersionsDir) Then Return ForkCliBusinessError("diagnose-scan", "versions 目录不存在：" & VersionsDir)
+        Dim Reports = ForkDiagnoseScanVersions(VersionsDir, Options.Value("--game"))
+        Dim Arr As New JArray()
+        Dim Critical = 0
+        Dim Warnings = 0
+        For Each Report In Reports
+            Arr.Add(Report.ToJson())
+            If Report.Status = "critical" Then Critical += 1
+            If Report.WarningCount > 0 Then Warnings += 1
+        Next
+        Dim RootObj As New JObject()
+        RootObj("count") = Reports.Count
+        RootObj("critical") = Critical
+        RootObj("withWarnings") = Warnings
+        RootObj("reports") = Arr
+        RootObj("privacyMode") = "local-only"
+        RootObj("networkUsed") = False
+        RootObj("summary") = $"批量本地诊断完成：{Reports.Count} 个实例，严重 {Critical} 个，含警告 {Warnings} 个（离线、无网络请求、已脱敏）"
+        Dim OkAll = Critical = 0
+        Return New ForkCliOutcome With {.Command = "diagnose-scan", .Ok = OkAll, .ExitCode = If(OkAll, 0, 1), .Result = RootObj}
     End Function
 
     Private Function ForkCliCmdTheme(args As String()) As ForkCliOutcome
@@ -731,6 +783,13 @@ Public Module ForkCli
             Case "update-validate"
                 If StepObj("manifest") IsNot Nothing Then StepArgs.Add(StepObj("manifest").ToString())
                 If StepObj("current") IsNot Nothing Then StepArgs.Add("--current") : StepArgs.Add(StepObj("current").ToString())
+            Case "diagnose"
+                If StepObj("instance") IsNot Nothing Then StepArgs.Add(StepObj("instance").ToString())
+                If StepObj("game") IsNot Nothing Then StepArgs.Add("--game") : StepArgs.Add(StepObj("game").ToString())
+                If StepObj("export") IsNot Nothing Then StepArgs.Add("--export") : StepArgs.Add(StepObj("export").ToString())
+            Case "diagnose-scan"
+                If StepObj("versions") IsNot Nothing Then StepArgs.Add(StepObj("versions").ToString())
+                If StepObj("game") IsNot Nothing Then StepArgs.Add("--game") : StepArgs.Add(StepObj("game").ToString())
             Case "cache-stats", "cache-clear"
                 If StepObj("cache") IsNot Nothing Then StepArgs.Add("--cache") : StepArgs.Add(StepObj("cache").ToString())
             Case "version", "capabilities", "help"
@@ -825,6 +884,8 @@ Public Module ForkCli
         Catalog.Add(ForkCliCatalogItem("extensions", "声明式本机扩展管理", "list|enable|disable|run-hook ... [--root <dir>]"))
         Catalog.Add(ForkCliCatalogItem("workflow-run", "执行声明式工作流", "<workflow.json> [--context <vars.json>]"))
         Catalog.Add(ForkCliCatalogItem("workflow-list", "列出本机工作流", "[--root <dir>]"))
+        Catalog.Add(ForkCliCatalogItem("diagnose", "隐私优先本地智能诊断（离线+脱敏）", "<instance> [--game <dir>] [--export <file>]"))
+        Catalog.Add(ForkCliCatalogItem("diagnose-scan", "批量本地诊断多个实例", "<versionsDir> [--game <dir>]"))
         Catalog.Add(ForkCliCatalogItem("batch", "JSON 批处理自动化", "<requestFile|->"))
         Return Catalog
     End Function
