@@ -6,7 +6,7 @@
   "channel": "stable",
   "publishedAt": "2026-12-27T04:36:11Z",
   "sha256": {
-    "release": "ddea1696ef835b6264160bb2eedd53b42278cbc7fb736cb71fc30503f495010c",
-    "debug": "0019bb0ce73e634b6f1a95b46009280c522077637307f177f7649c92146603c6"
+    "release": "14609b259b670f7c8649f376019d12a57236211ab7103da0f2e5ee1bcc041ea0",
+    "debug": "6a74540b3f5a60dd4abc84517aa4e7f4bf321888ed38a32921da4da63ef939eb"
   }
 }

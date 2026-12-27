@@ -15,6 +15,10 @@ on:
     branches:
       - 'release/v*-fork'
 
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   cleanup:
     name: Cleanup Old Runs

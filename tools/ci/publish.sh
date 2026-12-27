@@ -153,6 +153,18 @@ else
   echo "已创建正式发布：https://github.com/${REPO}/releases/tag/${TAG}"
 fi
 
+stage "校验 GitHub Release 实际资产"
+rm -rf verified_assets
+mkdir -p verified_assets
+gh release download "$TAG" --repo "$REPO" --dir verified_assets --clobber \
+  --pattern "Plain Craft Launcher 2.exe" --pattern "Plain Craft Launcher 2_Debug.exe"
+if [ ! -f "verified_assets/Plain Craft Launcher 2.exe" ] || [ ! -f "verified_assets/Plain Craft Launcher 2_Debug.exe" ]; then
+  echo "::error::未能从 Release 下载校验资产"
+  ls -la verified_assets
+  exit 1
+fi
+(cd verified_assets && sha256sum *.exe)
+
 stage "更新 update.json 与 changelog.md"
 git config user.name "PCL-Fork Release Bot"
 git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -169,7 +181,7 @@ version, version_code, tag, repo = sys.argv[1:5]
 
 def file_sha256(name: str) -> str:
     digest = hashlib.sha256()
-    with open(Path("release_assets") / name, "rb") as handle:
+    with open(Path("verified_assets") / name, "rb") as handle:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
