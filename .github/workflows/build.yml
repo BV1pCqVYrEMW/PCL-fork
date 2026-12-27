@@ -121,6 +121,10 @@ jobs:
           ref: main
           fetch-depth: 0
           persist-credentials: true
+      - name: Download build artifacts
+        uses: actions/download-artifact@v7
+        with:
+          path: dist
       - name: Publish stable release and update manifest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

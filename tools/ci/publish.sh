@@ -1,5 +1,35 @@
 #!/usr/bin/env bash
 set -euo pipefail
+
+LOG_FILE="/tmp/publish-step.log"
+: > "$LOG_FILE"
+exec > >(tee -a "$LOG_FILE") 2>&1
+
+on_exit() {
+  local code=$1
+  if [ "$code" -eq 0 ]; then return 0; fi
+  {
+    echo "### ❌ 发布流程失败（exit ${code}）"
+    echo
+    echo "| 项 | 值 |"
+    echo "| --- | --- |"
+    echo "| TAG | ${TAG:-<未设置>} |"
+    echo "| INPUT_TAG | ${INPUT_TAG:-<空>} |"
+    echo "| GITHUB_REF | ${GITHUB_REF:-<空>} |"
+    echo "| GITHUB_REF_NAME | ${GITHUB_REF_NAME:-<空>} |"
+    echo "| GITHUB_SHA | ${GITHUB_SHA:-<空>} |"
+    echo "| VERSION | ${VERSION:-<空>} |"
+    echo "| SOURCE_VERSION | ${SOURCE_VERSION:-<空>} |"
+    echo "| VERSION_CODE | ${VERSION_CODE:-<空>} |"
+    echo "| dist 文件数 | $(find dist -type f 2>/dev/null | wc -l) |"
+    echo
+    echo '```text'
+    tail -n 100 "$LOG_FILE" || true
+    echo '```'
+  } >> "${GITHUB_STEP_SUMMARY:-/dev/null}" || true
+}
+trap 'on_exit $?' EXIT
+
 TAG="${INPUT_TAG:-${GITHUB_REF_NAME}}"
 case "$TAG" in
   v*-fork) ;;
@@ -19,9 +49,16 @@ VERSION_CODE=$(grep -m1 -oE 'Public Const VersionCode As Integer = [0-9]+' "Plai
 if [ -z "$VERSION_CODE" ]; then echo "::error::未能读取 VersionCode"; exit 1; fi
 echo "源码版本：${SOURCE_VERSION}，VersionCode：${VERSION_CODE}"
 
-rm -rf dist release_assets
-mkdir -p dist release_assets
-gh run download "${GITHUB_RUN_ID}" --repo "$REPO" --dir dist
+rm -rf release_assets
+mkdir -p release_assets
+if [ ! -d dist ] || [ -z "$(find dist -type f -name '*.exe' -print -quit 2>/dev/null)" ]; then
+  echo "dist 中未找到现成构建产物，回退为 gh run download"
+  rm -rf dist
+  mkdir -p dist
+  gh run download "${GITHUB_RUN_ID}" --repo "$REPO" --dir dist
+fi
+echo "已获取工作流产物："
+find dist -type f -name "*.exe" -print
 find dist -type f -name "*.exe" -print0 | while IFS= read -r -d '' f; do
   artifact_dir=$(basename "$(dirname "$f")")
   case "$artifact_dir" in
