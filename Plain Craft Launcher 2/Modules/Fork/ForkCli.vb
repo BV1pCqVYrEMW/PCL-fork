@@ -112,6 +112,10 @@ Public Module ForkCli
             Case "update-validate" : Return ForkCliCmdUpdateValidate(args, AppVersion, AppVersionCode)
             Case "cache-stats" : Return ForkCliCmdCacheStats(args)
             Case "cache-clear" : Return ForkCliCmdCacheClear(args)
+            Case "theme" : Return ForkCliCmdTheme(args)
+            Case "extensions" : Return ForkCliCmdExtensions(args, AppVersion, AppVersionCode)
+            Case "workflow-run" : Return ForkCliCmdWorkflowRun(args, AppVersion, AppVersionCode)
+            Case "workflow-list" : Return ForkCliCmdWorkflowList(args)
             Case "batch" : Return ForkCliCmdBatch(args, AppVersion, AppVersionCode)
             Case Else
                 Return ForkCliUsageError(Cmd, "未知子命令：" & Command & "，使用 --fork-cli help 查看用法")
@@ -139,6 +143,10 @@ Public Module ForkCli
             "  update-validate <update.json> [--current <版本>] 校验可信更新清单",
             "  cache-stats [--cache <目录>]                    查看共享下载缓存统计",
             "  cache-clear [--cache <目录>]                    清理共享下载缓存",
+            "  theme list|create|activate|deactivate|current [--root <目录>]  主题包扩展管理",
+            "  extensions list|enable|disable|run-hook ... [--root <目录>]   本地声明式扩展管理",
+            "  workflow-run <工作流.json> [--context <变量.json>]  执行声明式工作流",
+            "  workflow-list [--root <目录>]                   列出本地工作流文件",
             "  batch <请求文件|-> [--out <文件>]                批处理 JSON 自动化请求（- 表示标准输入）",
             "",
             "退出码：0 成功；1 检查未通过或业务失败；2 用法/参数错误；3 内部错误。",
@@ -175,7 +183,7 @@ Public Module ForkCli
         Root("commands") = ForkCliCommandCatalog()
         Root("features") = New JArray("trusted-update-chain", "instance-health-rescue", "reproducible-manifest",
                                       "mod-dependency-graph", "headless-cli", "batch-automation",
-                                      "download-scheduler-shared-cache")
+                                      "download-scheduler-shared-cache", "theme-plugin-workflow-extensions")
         Dim ExitCodes As New JObject()
         ExitCodes("success") = 0
         ExitCodes("checkFailed") = 1
@@ -413,6 +421,182 @@ Public Module ForkCli
         Return New ForkCliOutcome With {.Command = "cache-clear", .Ok = True, .ExitCode = 0, .Result = Root}
     End Function
 
+    Private Function ForkCliCmdTheme(args As String()) As ForkCliOutcome
+        Dim Options = ForkCliParse(args)
+        If Options.HasUnknownOption("--root", "--hue", "--sat", "--light", "--topbar", "--desc", "--author") OrElse Options.HasUnknownFlag() Then Return ForkCliUsageError("theme", "theme 选项无效")
+        If Options.Positionals.Count = 0 Then Return ForkCliUsageError("theme", "用法：theme list|create <名称>|activate <名称>|deactivate|current [--root <目录>]")
+        Dim ActionName = Options.Positionals(0).Trim().ToLowerInvariant()
+        Dim Root = Options.Value("--root")
+        Select Case ActionName
+            Case "list"
+                Dim Packs = ForkThemePackList(Root)
+                Dim RootObj As New JObject()
+                RootObj("active") = ForkThemeGetActiveName(Root)
+                Dim Arr As New JArray()
+                For Each Pack In Packs
+                    Dim Node As New JObject()
+                    Node("name") = Pack.Name
+                    Node("valid") = Pack.Valid
+                    Node("hue") = Pack.Hue
+                    Node("sat") = Pack.Sat
+                    Node("lightAdjust") = Pack.LightAdjust
+                    Node("topbarDelta") = Pack.TopbarDelta
+                    Node("file") = Pack.FilePath
+                    Node("errors") = New JArray(Pack.Errors)
+                    Arr.Add(Node)
+                Next
+                RootObj("packs") = Arr
+                RootObj("summary") = $"主题包：{Packs.Count} 个，当前激活：{If(ForkThemeGetActiveName(Root) = "", "（无，使用内置主题）", ForkThemeGetActiveName(Root))}"
+                Return New ForkCliOutcome With {.Command = "theme", .Ok = True, .ExitCode = 0, .Result = RootObj}
+            Case "create"
+                If Options.Positionals.Count < 2 Then Return ForkCliUsageError("theme", "用法：theme create <名称> --hue <0-360> --sat <0-100> [--light -30..30] [--topbar -60..60]")
+                Dim Hue, Sat, Light, Topbar As Integer
+                If Not Integer.TryParse(Options.Value("--hue", "210"), Hue) OrElse Not Integer.TryParse(Options.Value("--sat", "85"), Sat) OrElse
+                   Not Integer.TryParse(Options.Value("--light", "0"), Light) OrElse Not Integer.TryParse(Options.Value("--topbar", "0"), Topbar) Then
+                    Return ForkCliBusinessError("theme", "hue/sat/light/topbar 必须为整数")
+                End If
+                Try
+                    Dim FilePath = ForkThemePackCreate(Root, Options.Positionals(1), Hue, Sat, Light, Topbar, Options.Value("--desc", ""), Options.Value("--author", ""))
+                    Dim RootObj As New JObject()
+                    RootObj("path") = FilePath
+                    RootObj("name") = Options.Positionals(1).Trim()
+                    RootObj("summary") = $"已创建主题包：{Options.Positionals(1).Trim()} → {FilePath}"
+                    Return New ForkCliOutcome With {.Command = "theme", .Ok = True, .ExitCode = 0, .Result = RootObj}
+                Catch ex As Exception
+                    Return ForkCliBusinessError("theme", ex.Message)
+                End Try
+            Case "activate"
+                If Options.Positionals.Count < 2 Then Return ForkCliUsageError("theme", "用法：theme activate <名称>")
+                Dim Name = Options.Positionals(1).Trim()
+                If Not ForkThemeSetActive(Root, Name) Then Return ForkCliBusinessError("theme", "主题包不存在或校验失败：" & Name)
+                Dim RootObj As New JObject()
+                RootObj("active") = ForkThemeGetActiveName(Root)
+                RootObj("summary") = $"已激活主题包：{Name}（重启主题刷新后生效）"
+                Return New ForkCliOutcome With {.Command = "theme", .Ok = True, .ExitCode = 0, .Result = RootObj}
+            Case "deactivate"
+                ForkThemeSetActive(Root, "")
+                Dim RootObj As New JObject()
+                RootObj("active") = ""
+                RootObj("summary") = "已取消激活主题包，恢复内置主题"
+                Return New ForkCliOutcome With {.Command = "theme", .Ok = True, .ExitCode = 0, .Result = RootObj}
+            Case "current"
+                Dim Pack = ForkThemeGetActivePack(Root)
+                Dim RootObj As New JObject()
+                If Pack Is Nothing Then
+                    RootObj("active") = ""
+                    RootObj("summary") = "当前未激活主题包"
+                Else
+                    RootObj("active") = Pack.Name
+                    RootObj("hue") = Pack.Hue
+                    RootObj("sat") = Pack.Sat
+                    RootObj("lightAdjust") = Pack.LightAdjust
+                    RootObj("topbarDelta") = Pack.TopbarDelta
+                    RootObj("summary") = $"当前主题包：{Pack.Name}（Hue {Pack.Hue} / Sat {Pack.Sat}）"
+                End If
+                Return New ForkCliOutcome With {.Command = "theme", .Ok = True, .ExitCode = 0, .Result = RootObj}
+            Case Else
+                Return ForkCliUsageError("theme", "未知主题操作：" & ActionName)
+        End Select
+    End Function
+
+    Private Function ForkCliCmdExtensions(args As String(), AppVersion As String, AppVersionCode As Integer) As ForkCliOutcome
+        Dim Options = ForkCliParse(args)
+        If Options.HasUnknownOption("--root", "--context") OrElse Options.HasUnknownFlag() Then Return ForkCliUsageError("extensions", "extensions 选项无效")
+        If Options.Positionals.Count = 0 Then Return ForkCliUsageError("extensions", "用法：extensions list|enable <id>|disable <id>|run-hook <hook> [--context <文件>] [--root <目录>]")
+        Dim ActionName = Options.Positionals(0).Trim().ToLowerInvariant()
+        Dim Root = Options.Value("--root")
+        Select Case ActionName
+            Case "list"
+                Dim Items = ForkExtensionsList(Root)
+                Dim Arr As New JArray()
+                For Each Item In Items
+                    Dim Node As New JObject()
+                    Node("id") = Item.Id
+                    Node("name") = Item.Name
+                    Node("version") = Item.Version
+                    Node("apiVersion") = Item.ApiVersion
+                    Node("enabled") = Item.Enabled
+                    Node("valid") = Item.Valid
+                    Node("hooks") = New JArray(Item.Hooks)
+                    Node("workflows") = New JArray(Item.WorkflowNames)
+                    Node("errors") = New JArray(Item.Errors)
+                    Node("directory") = Item.Directory
+                    Arr.Add(Node)
+                Next
+                Dim RootObj As New JObject()
+                RootObj("extensions") = Arr
+                RootObj("summary") = $"本地扩展：{Items.Count} 个（有效 {Items.Where(Function(E) E.Valid).Count()}，启用 {Items.Where(Function(E) E.Valid AndAlso E.Enabled).Count()}）"
+                Return New ForkCliOutcome With {.Command = "extensions", .Ok = True, .ExitCode = 0, .Result = RootObj}
+            Case "enable", "disable"
+                If Options.Positionals.Count < 2 Then Return ForkCliUsageError("extensions", "用法：extensions " & ActionName & " <id>")
+                Dim Enabled = ActionName = "enable"
+                If Not ForkExtensionSetEnabled(Root, Options.Positionals(1).Trim(), Enabled) Then Return ForkCliBusinessError("extensions", "未找到扩展：" & Options.Positionals(1))
+                Dim RootObj As New JObject()
+                RootObj("id") = Options.Positionals(1).Trim()
+                RootObj("enabled") = Enabled
+                RootObj("summary") = $"扩展 {Options.Positionals(1).Trim()} 已{(If(Enabled, "启用", "禁用"))}"
+                Return New ForkCliOutcome With {.Command = "extensions", .Ok = True, .ExitCode = 0, .Result = RootObj}
+            Case "run-hook"
+                If Options.Positionals.Count < 2 Then Return ForkCliUsageError("extensions", "用法：extensions run-hook <hook> [--context <文件>]")
+                Dim ContextObj As New JObject()
+                Dim ContextPath = Options.Value("--context")
+                If Not String.IsNullOrWhiteSpace(ContextPath) Then
+                    If Not File.Exists(ContextPath) Then Return ForkCliBusinessError("extensions", "上下文文件不存在：" & ContextPath)
+                    Try
+                        Dim Parsed = JToken.Parse(File.ReadAllText(ContextPath, Encoding.UTF8))
+                        ContextObj = TryCast(Parsed, JObject)
+                        If ContextObj Is Nothing Then Return ForkCliBusinessError("extensions", "上下文文件必须是 JSON 对象")
+                    Catch ex As Exception
+                        Return ForkCliBusinessError("extensions", "解析上下文文件失败：" & ex.Message)
+                    End Try
+                End If
+                Dim RunResult = ForkExtensionRunHook(Root, Options.Positionals(1), ContextObj, AppVersion, AppVersionCode)
+                Dim OkAll = RunResult("failed").Value(Of Integer)() = 0
+                Return New ForkCliOutcome With {.Command = "extensions", .Ok = OkAll, .ExitCode = If(OkAll, 0, 1), .Result = RunResult}
+            Case Else
+                Return ForkCliUsageError("extensions", "未知扩展操作：" & ActionName)
+        End Select
+    End Function
+
+    Private Function ForkCliCmdWorkflowRun(args As String(), AppVersion As String, AppVersionCode As Integer) As ForkCliOutcome
+        Dim Options = ForkCliParse(args)
+        If Options.HasUnknownOption("--context") OrElse Options.HasUnknownFlag() Then Return ForkCliUsageError("workflow-run", "workflow-run 仅支持 --context <变量.json>")
+        If Options.Positionals.Count <> 1 Then Return ForkCliUsageError("workflow-run", "用法：workflow-run <工作流.json> [--context <变量.json>]")
+        Dim FilePath = Options.Positionals(0)
+        If Not File.Exists(FilePath) Then Return ForkCliBusinessError("workflow-run", "工作流文件不存在：" & FilePath)
+        Dim WorkflowObj As JObject
+        Try
+            WorkflowObj = TryCast(JToken.Parse(File.ReadAllText(FilePath, Encoding.UTF8)), JObject)
+            If WorkflowObj Is Nothing Then Return ForkCliBusinessError("workflow-run", "工作流文件必须是 JSON 对象")
+        Catch ex As Exception
+            Return ForkCliBusinessError("workflow-run", "解析工作流失败：" & ex.Message)
+        End Try
+        Dim ContextObj As New JObject()
+        Dim ContextPath = Options.Value("--context")
+        If Not String.IsNullOrWhiteSpace(ContextPath) Then
+            If Not File.Exists(ContextPath) Then Return ForkCliBusinessError("workflow-run", "上下文文件不存在：" & ContextPath)
+            Try
+                ContextObj = TryCast(JToken.Parse(File.ReadAllText(ContextPath, Encoding.UTF8)), JObject)
+                If ContextObj Is Nothing Then Return ForkCliBusinessError("workflow-run", "上下文文件必须是 JSON 对象")
+            Catch ex As Exception
+                Return ForkCliBusinessError("workflow-run", "解析上下文失败：" & ex.Message)
+            End Try
+        End If
+        Dim RunResult = ForkWorkflowRun(WorkflowObj, ContextObj, AppVersion, AppVersionCode)
+        Dim OkAll = RunResult("success") IsNot Nothing AndAlso RunResult("success").Value(Of Boolean)()
+        Return New ForkCliOutcome With {.Command = "workflow-run", .Ok = OkAll, .ExitCode = If(OkAll, 0, 1), .Result = RunResult}
+    End Function
+
+    Private Function ForkCliCmdWorkflowList(args As String()) As ForkCliOutcome
+        Dim Options = ForkCliParse(args)
+        If Options.HasUnknownOption("--root") OrElse Options.HasUnknownFlag() OrElse Options.Positionals.Count > 0 Then Return ForkCliUsageError("workflow-list", "用法：workflow-list [--root <目录>]")
+        Dim Files = ForkWorkflowScanFiles(Options.Value("--root"))
+        Dim RootObj As New JObject()
+        RootObj("workflows") = Files
+        RootObj("summary") = $"本地工作流：{Files.Count} 个"
+        Return New ForkCliOutcome With {.Command = "workflow-list", .Ok = True, .ExitCode = 0, .Result = RootObj}
+    End Function
+
     Private Function ForkCliCmdBatch(args As String(), AppVersion As String, AppVersionCode As Integer) As ForkCliOutcome
         Dim Options = ForkCliParse(args)
         If Options.HasUnknownOption("--file") OrElse Options.HasUnknownFlag() Then Return ForkCliUsageError("batch", "batch 支持 batch <请求文件|-> ")
@@ -482,52 +666,7 @@ Public Module ForkCli
                 Continue For
             End If
             Dim StepCommand = If(StepObj("command")?.ToString, "").Trim().ToLowerInvariant()
-            Dim StepArgs As New List(Of String)
-            Dim RawArgs = TryCast(StepObj("args"), JArray)
-            If RawArgs IsNot Nothing Then
-                For Each A In RawArgs
-                    If A IsNot Nothing Then StepArgs.Add(A.ToString())
-                Next
-            Else
-                Select Case StepCommand
-                    Case "health"
-                        If StepObj("instance") IsNot Nothing Then StepArgs.Add(StepObj("instance").ToString())
-                        If StepObj("game") IsNot Nothing Then StepArgs.Add("--game") : StepArgs.Add(StepObj("game").ToString())
-                    Case "rescue"
-                        If StepObj("instance") IsNot Nothing Then StepArgs.Add(StepObj("instance").ToString())
-                        If StepObj("game") IsNot Nothing Then StepArgs.Add("--game") : StepArgs.Add(StepObj("game").ToString())
-                        If StepObj("safe") IsNot Nothing AndAlso StepObj("safe").Type = JTokenType.Boolean AndAlso StepObj("safe").Value(Of Boolean)() Then StepArgs.Add("--safe")
-                    Case "manifest-export"
-                        If StepObj("instance") IsNot Nothing Then StepArgs.Add(StepObj("instance").ToString())
-                        If StepObj("game") IsNot Nothing Then StepArgs.Add("--game") : StepArgs.Add(StepObj("game").ToString())
-                        If StepObj("dest") IsNot Nothing Then StepArgs.Add("--dest") : StepArgs.Add(StepObj("dest").ToString())
-                    Case "manifest-verify"
-                        If StepObj("manifest") IsNot Nothing Then StepArgs.Add(StepObj("manifest").ToString())
-                        If StepObj("instance") IsNot Nothing Then StepArgs.Add(StepObj("instance").ToString())
-                        If StepObj("game") IsNot Nothing Then StepArgs.Add("--game") : StepArgs.Add(StepObj("game").ToString())
-                    Case "mods-check"
-                        If StepObj("path") IsNot Nothing Then StepArgs.Add(StepObj("path").ToString())
-                        If StepObj("modsDir") IsNot Nothing Then StepArgs.Add(StepObj("modsDir").ToString())
-                        If StepObj("instance") IsNot Nothing Then StepArgs.Add(StepObj("instance").ToString())
-                    Case "update-validate"
-                        If StepObj("manifest") IsNot Nothing Then StepArgs.Add(StepObj("manifest").ToString())
-                        If StepObj("current") IsNot Nothing Then StepArgs.Add("--current") : StepArgs.Add(StepObj("current").ToString())
-                    Case "cache-stats", "cache-clear"
-                        If StepObj("cache") IsNot Nothing Then StepArgs.Add("--cache") : StepArgs.Add(StepObj("cache").ToString())
-                    Case "version", "capabilities", "help"
-                    Case Else
-                        ' 将对象字段转为通用 --key value 以便扩展
-                        For Each Prop In StepObj.Properties()
-                            If String.Equals(Prop.Name, "command", StringComparison.OrdinalIgnoreCase) OrElse
-                               String.Equals(Prop.Name, "index", StringComparison.OrdinalIgnoreCase) Then Continue For
-                            If Prop.Value.Type = JTokenType.Boolean Then
-                                If Prop.Value.Value(Of Boolean)() Then StepArgs.Add("--" & Prop.Name)
-                            ElseIf Prop.Value.Type <> JTokenType.Null Then
-                                StepArgs.Add("--" & Prop.Name) : StepArgs.Add(Prop.Value.ToString())
-                            End If
-                        Next
-                End Select
-            End If
+            Dim StepArgs = ForkCliBuildStepArgs(StepObj)
             Dim StepOutcome = ForkCliExecute(StepCommand, StepArgs.ToArray(), AppVersion, AppVersionCode)
             If Not StepOutcome.Ok Then Failed += 1
             Dim StepEnvelope As New JObject()
@@ -556,6 +695,63 @@ Public Module ForkCli
 #End Region
 
 #Region "辅助函数"
+
+    ''' <summary>将批处理/工作流步骤对象转换为 CLI 参数列表。</summary>
+    Friend Function ForkCliBuildStepArgs(StepObj As JObject) As List(Of String)
+        Dim StepArgs As New List(Of String)
+        If StepObj Is Nothing Then Return StepArgs
+        Dim StepCommand = If(StepObj("command")?.ToString, "").Trim().ToLowerInvariant()
+        Dim RawArgs = TryCast(StepObj("args"), JArray)
+        If RawArgs IsNot Nothing Then
+            For Each A In RawArgs
+                If A IsNot Nothing Then StepArgs.Add(A.ToString())
+            Next
+            Return StepArgs
+        End If
+        Select Case StepCommand
+            Case "health"
+                If StepObj("instance") IsNot Nothing Then StepArgs.Add(StepObj("instance").ToString())
+                If StepObj("game") IsNot Nothing Then StepArgs.Add("--game") : StepArgs.Add(StepObj("game").ToString())
+            Case "rescue"
+                If StepObj("instance") IsNot Nothing Then StepArgs.Add(StepObj("instance").ToString())
+                If StepObj("game") IsNot Nothing Then StepArgs.Add("--game") : StepArgs.Add(StepObj("game").ToString())
+                If StepObj("safe") IsNot Nothing AndAlso StepObj("safe").Type = JTokenType.Boolean AndAlso StepObj("safe").Value(Of Boolean)() Then StepArgs.Add("--safe")
+            Case "manifest-export"
+                If StepObj("instance") IsNot Nothing Then StepArgs.Add(StepObj("instance").ToString())
+                If StepObj("game") IsNot Nothing Then StepArgs.Add("--game") : StepArgs.Add(StepObj("game").ToString())
+                If StepObj("dest") IsNot Nothing Then StepArgs.Add("--dest") : StepArgs.Add(StepObj("dest").ToString())
+            Case "manifest-verify"
+                If StepObj("manifest") IsNot Nothing Then StepArgs.Add(StepObj("manifest").ToString())
+                If StepObj("instance") IsNot Nothing Then StepArgs.Add(StepObj("instance").ToString())
+                If StepObj("game") IsNot Nothing Then StepArgs.Add("--game") : StepArgs.Add(StepObj("game").ToString())
+            Case "mods-check"
+                If StepObj("path") IsNot Nothing Then StepArgs.Add(StepObj("path").ToString())
+                If StepObj("modsDir") IsNot Nothing Then StepArgs.Add(StepObj("modsDir").ToString())
+                If StepObj("instance") IsNot Nothing Then StepArgs.Add(StepObj("instance").ToString())
+            Case "update-validate"
+                If StepObj("manifest") IsNot Nothing Then StepArgs.Add(StepObj("manifest").ToString())
+                If StepObj("current") IsNot Nothing Then StepArgs.Add("--current") : StepArgs.Add(StepObj("current").ToString())
+            Case "cache-stats", "cache-clear"
+                If StepObj("cache") IsNot Nothing Then StepArgs.Add("--cache") : StepArgs.Add(StepObj("cache").ToString())
+            Case "version", "capabilities", "help"
+            Case Else
+                ' 将对象字段转为通用 --key value 以便扩展
+                For Each Prop In StepObj.Properties()
+                    If String.Equals(Prop.Name, "command", StringComparison.OrdinalIgnoreCase) OrElse
+                       String.Equals(Prop.Name, "index", StringComparison.OrdinalIgnoreCase) OrElse
+                       String.Equals(Prop.Name, "id", StringComparison.OrdinalIgnoreCase) OrElse
+                       String.Equals(Prop.Name, "when", StringComparison.OrdinalIgnoreCase) OrElse
+                       String.Equals(Prop.Name, "saveAs", StringComparison.OrdinalIgnoreCase) OrElse
+                       String.Equals(Prop.Name, "continueOnError", StringComparison.OrdinalIgnoreCase) Then Continue For
+                    If Prop.Value.Type = JTokenType.Boolean Then
+                        If Prop.Value.Value(Of Boolean)() Then StepArgs.Add("--" & Prop.Name)
+                    ElseIf Prop.Value.Type <> JTokenType.Null Then
+                        StepArgs.Add("--" & Prop.Name) : StepArgs.Add(Prop.Value.ToString())
+                    End If
+                Next
+        End Select
+        Return StepArgs
+    End Function
 
     Private Function ForkCliParse(args As String()) As ForkCliOptions
         Dim Options As New ForkCliOptions()
@@ -625,6 +821,10 @@ Public Module ForkCli
         Catalog.Add(ForkCliCatalogItem("update-validate", "校验可信更新清单", "<update.json> [--current <version>]"))
         Catalog.Add(ForkCliCatalogItem("cache-stats", "共享下载缓存统计", "[--cache <dir>]"))
         Catalog.Add(ForkCliCatalogItem("cache-clear", "清理共享下载缓存", "[--cache <dir>]"))
+        Catalog.Add(ForkCliCatalogItem("theme", "主题包扩展管理", "list|create|activate|deactivate|current [--root <dir>]"))
+        Catalog.Add(ForkCliCatalogItem("extensions", "声明式本机扩展管理", "list|enable|disable|run-hook ... [--root <dir>]"))
+        Catalog.Add(ForkCliCatalogItem("workflow-run", "执行声明式工作流", "<workflow.json> [--context <vars.json>]"))
+        Catalog.Add(ForkCliCatalogItem("workflow-list", "列出本机工作流", "[--root <dir>]"))
         Catalog.Add(ForkCliCatalogItem("batch", "JSON 批处理自动化", "<requestFile|->"))
         Return Catalog
     End Function

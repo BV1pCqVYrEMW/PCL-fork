@@ -1,4 +1,4 @@
-'由于包含加解密等安全信息，本文件中的部分代码已被删除
+﻿'由于包含加解密等安全信息，本文件中的部分代码已被删除
 
 Friend Module ModSecret
 
@@ -76,6 +76,14 @@ Friend Module ModSecret
             '按主题序号设置色相、饱和度与亮度偏移。
             '开源版原本把这三项写死为 210/85/0，导致切换主题时颜色完全不变，
             '表现为所有主题都是同一种蓝色，这里补回各主题的配色参数。
+            Dim ActiveThemePack = ForkThemeGetActivePack()
+            If ActiveThemePack IsNot Nothing Then
+                'Fork 实验室：激活的主题包优先于内置主题
+                ColorHue = ActiveThemePack.Hue
+                ColorSat = ActiveThemePack.Sat
+                ColorLightAdjust = ActiveThemePack.LightAdjust
+                ColorHueTopbarDelta = ActiveThemePack.TopbarDelta
+            Else
             Select Case ThemeNow
                 Case 1 '甜柠青
                     ColorHue = 175 : ColorSat = 80 : ColorLightAdjust = 0 : ColorHueTopbarDelta = 0
@@ -114,6 +122,7 @@ Friend Module ModSecret
                 Case Else '0 龙猫蓝，以及未单独定义的主题
                     ColorHue = 210 : ColorSat = 85 : ColorLightAdjust = 0 : ColorHueTopbarDelta = 0
             End Select
+            End If
 
             Color1 = New MyColor().FromHSL2(ColorHue, ColorSat * 0.2, 25 + ColorLightAdjust * 0.3)
             Color2 = New MyColor().FromHSL2(ColorHue, ColorSat, 45 + ColorLightAdjust)

@@ -100,6 +100,27 @@
         End Try
     End Sub
 
+
+    'Fork 实验室：主题包 / 声明式扩展 / 工作流目录
+    Private Sub BtnSystemForkExt_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnSystemForkExt.Click
+        Try
+            Dim Root = ForkExtRoot()
+            Directory.CreateDirectory(ForkExtThemesDir(Root))
+            Directory.CreateDirectory(ForkExtExtensionsDir(Root))
+            Directory.CreateDirectory(ForkExtWorkflowsDir(Root))
+            Dim Packs = ForkThemePackList(Root)
+            Dim Exts = ForkExtensionsList(Root)
+            Dim ActiveName = ForkThemeGetActiveName(Root)
+            Dim MessageText = $"扩展目录：{Root}{vbCrLf}主题包：{Packs.Count} 个（当前激活：{If(ActiveName = "", "内置主题", ActiveName)}）{vbCrLf}本地扩展：{Exts.Count} 个（启用 {Exts.Where(Function(X) X.Valid AndAlso X.Enabled).Count()} 个）{vbCrLf}{vbCrLf}主题包、扩展与工作流的 JSON 配置均保存在此目录。是否打开该目录？"
+            If MyMsgBox(MessageText, "主题与扩展", "打开目录", "关闭") = 1 Then
+                Process.Start(Root)
+            End If
+        Catch ex As Exception
+            Logger.Warn(ex, "打开主题与扩展目录失败")
+            Hint("打开主题与扩展目录失败：" & ex.Message, HintType.Red, False)
+        End Try
+    End Sub
+
     '调试模式
     Private Sub CheckDebugMode_Change() Handles CheckDebugMode.Change
         If AniControlEnabled = 0 Then Hint("部分调试信息将在刷新或启动器重启后切换显示！",, False)
