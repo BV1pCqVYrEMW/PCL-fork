@@ -5,31 +5,49 @@ LOG_FILE="/tmp/publish-step.log"
 : > "$LOG_FILE"
 exec > >(tee -a "$LOG_FILE") 2>&1
 
+stage() { echo "==> $*"; }
+
 on_exit() {
   local code=$1
   if [ "$code" -eq 0 ]; then return 0; fi
   {
-    echo "### ❌ 发布流程失败（exit ${code}）"
+    echo "# Publish failure diagnostics"
     echo
-    echo "| 项 | 值 |"
-    echo "| --- | --- |"
-    echo "| TAG | ${TAG:-<未设置>} |"
-    echo "| INPUT_TAG | ${INPUT_TAG:-<空>} |"
-    echo "| GITHUB_REF | ${GITHUB_REF:-<空>} |"
-    echo "| GITHUB_REF_NAME | ${GITHUB_REF_NAME:-<空>} |"
-    echo "| GITHUB_SHA | ${GITHUB_SHA:-<空>} |"
-    echo "| VERSION | ${VERSION:-<空>} |"
-    echo "| SOURCE_VERSION | ${SOURCE_VERSION:-<空>} |"
-    echo "| VERSION_CODE | ${VERSION_CODE:-<空>} |"
-    echo "| dist 文件数 | $(find dist -type f 2>/dev/null | wc -l) |"
+    echo "- exit: ${code}"
+    echo "- TAG: ${TAG:-<未设置>}"
+    echo "- INPUT_TAG: ${INPUT_TAG:-<空>}"
+    echo "- GITHUB_REF: ${GITHUB_REF:-<空>}"
+    echo "- GITHUB_REF_NAME: ${GITHUB_REF_NAME:-<空>}"
+    echo "- GITHUB_SHA: ${GITHUB_SHA:-<空>}"
+    echo "- VERSION: ${VERSION:-<空>}"
+    echo "- SOURCE_VERSION: ${SOURCE_VERSION:-<空>}"
+    echo "- VERSION_CODE: ${VERSION_CODE:-<空>}"
+    echo "- dist files: $(find dist -type f 2>/dev/null | wc -l)"
     echo
     echo '```text'
-    tail -n 100 "$LOG_FILE" || true
+    cat "$LOG_FILE" || true
     echo '```'
-  } >> "${GITHUB_STEP_SUMMARY:-/dev/null}" || true
+  } > /tmp/publish-diag.md || true
+  if [ -n "${GH_TOKEN:-}" ] && [ -n "${REPO:-}" ]; then
+    local diag_dir
+    diag_dir=$(mktemp -d)
+    cp /tmp/publish-diag.md "${diag_dir}/publish-diag.md" || true
+    (
+      cd "$diag_dir"
+      git init -q
+      git checkout -qb ci-diag
+      git config user.name "PCL-Fork Release Bot"
+      git config user.email "github-actions[bot]@users.noreply.github.com"
+      git add publish-diag.md
+      git commit -q -m "diag: publish failure (exit ${code})"
+      git push --force "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" ci-diag:refs/heads/ci-diag
+    ) || true
+  fi
+  echo "::error title=发布诊断::code=${code}; TAG=${TAG:-<未设置>}; INPUT_TAG=${INPUT_TAG:-<空>}; REF_NAME=${GITHUB_REF_NAME:-<空>}; VERSION=${VERSION:-<空>}; SOURCE=${SOURCE_VERSION:-<空>}; VCODE=${VERSION_CODE:-<空>}"
 }
 trap 'on_exit $?' EXIT
 
+stage "校验标签与版本"
 TAG="${INPUT_TAG:-${GITHUB_REF_NAME}}"
 case "$TAG" in
   v*-fork) ;;
@@ -49,6 +67,7 @@ VERSION_CODE=$(grep -m1 -oE 'Public Const VersionCode As Integer = [0-9]+' "Plai
 if [ -z "$VERSION_CODE" ]; then echo "::error::未能读取 VersionCode"; exit 1; fi
 echo "源码版本：${SOURCE_VERSION}，VersionCode：${VERSION_CODE}"
 
+stage "整理构建产物"
 rm -rf release_assets
 mkdir -p release_assets
 if [ ! -d dist ] || [ -z "$(find dist -type f -name '*.exe' -print -quit 2>/dev/null)" ]; then
@@ -57,7 +76,6 @@ if [ ! -d dist ] || [ -z "$(find dist -type f -name '*.exe' -print -quit 2>/dev/
   mkdir -p dist
   gh run download "${GITHUB_RUN_ID}" --repo "$REPO" --dir dist
 fi
-echo "已获取工作流产物："
 find dist -type f -name "*.exe" -print
 find dist -type f -name "*.exe" -print0 | while IFS= read -r -d '' f; do
   artifact_dir=$(basename "$(dirname "$f")")
@@ -77,6 +95,7 @@ fi
 ls -lh release_assets
 (cd release_assets && sha256sum *.exe > SHA256SUMS.txt)
 
+stage "生成发布说明"
 PREV_TAG=$(git tag --list 'v*-fork' --sort=-v:refname | grep -vx "$TAG" | head -n1 || true)
 if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null 2>&1; then
   RANGE_END="${TAG}"
@@ -114,6 +133,7 @@ ${CHANGES}
 EOF
 cat /tmp/release_notes.md
 
+stage "创建 GitHub Release"
 if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
   echo "Release ${TAG} 已存在，跳过创建"
 else
@@ -131,6 +151,7 @@ else
   echo "已创建正式发布：https://github.com/${REPO}/releases/tag/${TAG}"
 fi
 
+stage "更新 update.json 与 changelog.md"
 git config user.name "PCL-Fork Release Bot"
 git config user.email "github-actions[bot]@users.noreply.github.com"
 git fetch origin main
@@ -186,3 +207,4 @@ else
   git push origin HEAD:main
   echo "已推送更新清单：https://raw.githubusercontent.com/${REPO}/main/update.json"
 fi
+stage "完成"
