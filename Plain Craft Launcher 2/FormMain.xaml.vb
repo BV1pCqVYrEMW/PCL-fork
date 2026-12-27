@@ -1,4 +1,4 @@
-Imports System.ComponentModel
+﻿Imports System.ComponentModel
 Imports System.Windows.Interop
 
 Public Class FormMain
@@ -11,6 +11,17 @@ Public Class FormMain
         Dim FeatureList As New List(Of KeyValuePair(Of Integer, String))
         '统计更新日志条目
         If BuildType = BuildTypes.Release Then
+            If LastVersion < 430 Then 'Release 3.00.1.0
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "新增：可信更新链，校验更新清单与文件 SHA256"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "新增：实例健康检查与崩溃急救，支持智能修复与安全模式"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "新增：可复现实例清单，可导出并校验 Mod/配置/设置 SHA256"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "新增：Mod 依赖图与冲突预检，检查缺失依赖、重复 ID、冲突与循环依赖"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "新增：无头 CLI 与本地自动化接口，支持批处理与 JSON 输出"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "新增：下载调度与共享缓存，同一文件在多个实例间只下载一次"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "新增：主题包、声明式扩展与工作流扩展，支持 JSON 配置与钩子"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "新增：隐私优先本地智能诊断，离线分析并自动脱敏输出"))
+                FeatureCount += 8
+            End If
             If LastVersion < 425 Then 'Release 3.00.0.6
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "优化：发布流程将自动创建预发布并更新 update.json 与更新日志"))
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(3, "调整：Release 产物命名为 Plain Craft Launcher 2.exe，Debug 产物命名为 Plain Craft Launcher 2_Debug.exe"))
@@ -143,6 +154,17 @@ Public Class FormMain
             '3：BUG+ IMP* FEAT-
             '2：BUG* IMP-
             '1：BUG-
+            If LastVersion < 431 Then 'Snapshot 3.00.1.0
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "新增：可信更新链，校验更新清单与文件 SHA256"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "新增：实例健康检查与崩溃急救，支持智能修复与安全模式"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "新增：可复现实例清单，可导出并校验 Mod/配置/设置 SHA256"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "新增：Mod 依赖图与冲突预检，检查缺失依赖、重复 ID、冲突与循环依赖"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "新增：无头 CLI 与本地自动化接口，支持批处理与 JSON 输出"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "新增：下载调度与共享缓存，同一文件在多个实例间只下载一次"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "新增：主题包、声明式扩展与工作流扩展，支持 JSON 配置与钩子"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "新增：隐私优先本地智能诊断，离线分析并自动脱敏输出"))
+                FeatureCount += 8
+            End If
             If LastVersion < 426 Then 'Snapshot 3.00.0.6
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "优化：发布流程将自动创建预发布并更新 update.json 与更新日志"))
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(3, "调整：Release 产物命名为 Plain Craft Launcher 2.exe，Debug 产物命名为 Plain Craft Launcher 2_Debug.exe"))

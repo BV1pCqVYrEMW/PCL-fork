@@ -1,4 +1,16 @@
-# PCL-Fork 更新日志
+﻿# PCL-Fork 更新日志
+
+## 3.00.1.0（2026-12-27）
+- 新增「可信更新链」：校验更新清单字段/通道、下载与安装前校验 SHA256，拒绝被篡改的更新清单
+- 新增「实例健康检查与崩溃急救」：扫描实例文件、Mod 完整性、日志与崩溃报告，支持智能修复与安全模式
+- 新增「可复现实例清单」：导出 Mod、配置与关键设置的 SHA256 清单，并支持漂移/额外文件校验
+- 新增「Mod 依赖图与冲突预检」：解析 Fabric/Forge 元数据，检查缺失依赖、版本范围、重复 ID、冲突与循环依赖
+- 新增「无头 CLI 与本地自动化接口」：支持 help/version/capabilities/health/rescue/manifest-export/manifest-verify/mods-check/update-validate/cache-stats/cache-clear/theme/extensions/workflow-run/workflow-list/diagnose/diagnose-scan/batch
+- 新增「下载调度与共享缓存」：按优先级调度、同内容去重、失败重试，多实例复用同一份下载缓存
+- 新增「主题/插件/工作流扩展」：支持 JSON 主题包、声明式扩展钩子与支持变量/条件/步骤结果的本地工作流
+- 新增「隐私优先本地智能诊断」：离线分析实例健康、日志规则与 Mod 依赖，自动脱敏本机路径、用户名、邮箱、IP、UUID 与令牌
+- 在实例页、系统设置页新增对应中文入口与按钮，并提供可复现测试工程 ForkTests（8 个方向全量通过）
+- 发布流程调整为正式版：Release 3.00.1.0 不再标记为预发布，workflow 自动更新 update.json 的版本、版本码与 Release/Debug SHA256
 
 ## 3.00.0.6（2026-12-25）
 - 修正构建产物命名：Release 版为 `Plain Craft Launcher 2.exe`，Debug 版为 `Plain Craft Launcher 2_Debug.exe`

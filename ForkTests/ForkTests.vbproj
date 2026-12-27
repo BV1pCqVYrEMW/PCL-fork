@@ -1,0 +1,26 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>PCL</RootNamespace>
+    <OptionExplicit>On</OptionExplicit>
+    <OptionStrict>Off</OptionStrict>
+    <OptionInfer>On</OptionInfer>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\Plain Craft Launcher 2\Modules\Fork\ForkCore.vb" Link="ForkCore.vb" />
+    <Compile Include="..\Plain Craft Launcher 2\Modules\Fork\ForkHealth.vb" Link="ForkHealth.vb" />
+    <Compile Include="..\Plain Craft Launcher 2\Modules\Fork\ForkManifest.vb" Link="ForkManifest.vb" />
+    <Compile Include="..\Plain Craft Launcher 2\Modules\Fork\ForkMods.vb" Link="ForkMods.vb" />
+    <Compile Include="..\Plain Craft Launcher 2\Modules\Fork\ForkDownload.vb" Link="ForkDownload.vb" />
+    <Compile Include="..\Plain Craft Launcher 2\Modules\Fork\ForkCli.vb" Link="ForkCli.vb" />
+    <Compile Include="..\Plain Craft Launcher 2\Modules\Fork\ForkExtensibility.vb" Link="ForkExtensibility.vb" />
+    <Compile Include="..\Plain Craft Launcher 2\Modules\Fork\ForkDiagnose.vb" Link="ForkDiagnose.vb" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>..\Plain Craft Launcher 2\Resources\Newtonsoft.Json.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>
