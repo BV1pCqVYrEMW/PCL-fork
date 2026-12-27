@@ -1202,6 +1202,15 @@ Retry:
                         Next
                         Throw New Exception(CheckResult)
                     End If
+                    'Fork 实验室：将校验通过的下载写入共享缓存（失败不影响主流程）
+                    Try
+                        If Check IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(Check.Hash) Then
+                            Dim FirstSourceUrl = If(Sources IsNot Nothing AndAlso Sources.Count > 0, Sources(0).Url, "")
+                            ForkDownloadCacheStore(ForkDownloadSharedCacheRoot(PathTemp), LocalPath, Check.Hash, FirstSourceUrl)
+                        End If
+                    Catch ex As Exception
+                        Logger.Trace(Function() $"写入共享下载缓存失败：{ex.Message}")
+                    End Try
                     '后处理
                     If Not IsNoSplit Then
                         For Each Thread As NetThread In Threads
@@ -1494,6 +1503,16 @@ FinishExCatch:
         Private Function CheckExistingFile(FolderList As List(Of String), VersionFolders As List(Of String), File As NetFile) As String
             '目标文件已存在
             If File.Check.Check(File.LocalPath) Is Nothing Then Return File.LocalPath
+            'Fork 实验室：优先命中共享下载缓存
+            Try
+                If File.Check IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(File.Check.Hash) Then
+                    Dim FirstUrl = If(File.Sources IsNot Nothing AndAlso File.Sources.Count > 0, File.Sources(0).Url, "")
+                    Dim CachedBlob = ForkDownloadCacheTryGet(ForkDownloadSharedCacheRoot(PathTemp), File.Check.Hash, FirstUrl)
+                    If CachedBlob IsNot Nothing AndAlso File.Check.Check(CachedBlob) Is Nothing Then Return CachedBlob
+                End If
+            Catch ex As Exception
+                Logger.Trace(Function() $"共享下载缓存查询失败：{ex.Message}")
+            End Try
             '在设置中禁用了复制
             If Settings.Get(Of Boolean)("SystemDebugSkipCopy") Then Return Nothing
             '没有可用的检查规则，只能开始下载

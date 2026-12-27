@@ -1,4 +1,4 @@
-Imports System
+﻿Imports System
 Imports System.Collections.Generic
 Imports System.IO
 Imports System.Linq
@@ -110,6 +110,8 @@ Public Module ForkCli
             Case "manifest-verify" : Return ForkCliCmdManifestVerify(args)
             Case "mods-check" : Return ForkCliCmdModsCheck(args)
             Case "update-validate" : Return ForkCliCmdUpdateValidate(args, AppVersion, AppVersionCode)
+            Case "cache-stats" : Return ForkCliCmdCacheStats(args)
+            Case "cache-clear" : Return ForkCliCmdCacheClear(args)
             Case "batch" : Return ForkCliCmdBatch(args, AppVersion, AppVersionCode)
             Case Else
                 Return ForkCliUsageError(Cmd, "未知子命令：" & Command & "，使用 --fork-cli help 查看用法")
@@ -135,6 +137,8 @@ Public Module ForkCli
             "  manifest-verify <清单文件> <实例目录> [--game <目录>]       校验实例与清单是否一致",
             "  mods-check <Mod目录或实例目录>                   Mod 依赖图与冲突预检",
             "  update-validate <update.json> [--current <版本>] 校验可信更新清单",
+            "  cache-stats [--cache <目录>]                    查看共享下载缓存统计",
+            "  cache-clear [--cache <目录>]                    清理共享下载缓存",
             "  batch <请求文件|-> [--out <文件>]                批处理 JSON 自动化请求（- 表示标准输入）",
             "",
             "退出码：0 成功；1 检查未通过或业务失败；2 用法/参数错误；3 内部错误。",
@@ -170,7 +174,8 @@ Public Module ForkCli
         Root("versionCode") = AppVersionCode
         Root("commands") = ForkCliCommandCatalog()
         Root("features") = New JArray("trusted-update-chain", "instance-health-rescue", "reproducible-manifest",
-                                      "mod-dependency-graph", "headless-cli", "batch-automation")
+                                      "mod-dependency-graph", "headless-cli", "batch-automation",
+                                      "download-scheduler-shared-cache")
         Dim ExitCodes As New JObject()
         ExitCodes("success") = 0
         ExitCodes("checkFailed") = 1
@@ -380,6 +385,34 @@ Public Module ForkCli
         Return New ForkCliOutcome With {.Command = "update-validate", .Ok = ValidOk, .ExitCode = If(ValidOk, 0, 1), .Result = Root}
     End Function
 
+    Private Function ForkCliCmdCacheStats(args As String()) As ForkCliOutcome
+        Dim Options = ForkCliParse(args)
+        If Options.HasUnknownOption("--cache") OrElse Options.HasUnknownFlag() OrElse Options.Positionals.Count > 0 Then Return ForkCliUsageError("cache-stats", "用法：cache-stats [--cache <目录>]")
+        Dim CacheRoot = Options.Value("--cache", ForkDownloadSharedCacheRoot())
+        Dim Stats = ForkDownloadGetCacheStats(CacheRoot)
+        Dim Root As New JObject()
+        Root("root") = Stats.Root
+        Root("blobCount") = Stats.BlobCount
+        Root("indexCount") = Stats.IndexCount
+        Root("totalBytes") = Stats.TotalBytes
+        Root("summary") = $"共享下载缓存：{Stats.Root}（{Stats.BlobCount} 个文件，{Stats.TotalBytes} 字节）"
+        Return New ForkCliOutcome With {.Command = "cache-stats", .Ok = True, .ExitCode = 0, .Result = Root}
+    End Function
+
+    Private Function ForkCliCmdCacheClear(args As String()) As ForkCliOutcome
+        Dim Options = ForkCliParse(args)
+        If Options.HasUnknownOption("--cache") OrElse Options.HasUnknownFlag() OrElse Options.Positionals.Count > 0 Then Return ForkCliUsageError("cache-clear", "用法：cache-clear [--cache <目录>]")
+        Dim CacheRoot = Options.Value("--cache", ForkDownloadSharedCacheRoot())
+        Dim Removed = ForkDownloadCacheClear(CacheRoot)
+        Dim Stats = ForkDownloadGetCacheStats(CacheRoot)
+        Dim Root As New JObject()
+        Root("root") = Stats.Root
+        Root("removedBytes") = Removed
+        Root("blobCount") = Stats.BlobCount
+        Root("summary") = $"已清理共享下载缓存，释放 {Removed} 字节"
+        Return New ForkCliOutcome With {.Command = "cache-clear", .Ok = True, .ExitCode = 0, .Result = Root}
+    End Function
+
     Private Function ForkCliCmdBatch(args As String(), AppVersion As String, AppVersionCode As Integer) As ForkCliOutcome
         Dim Options = ForkCliParse(args)
         If Options.HasUnknownOption("--file") OrElse Options.HasUnknownFlag() Then Return ForkCliUsageError("batch", "batch 支持 batch <请求文件|-> ")
@@ -479,6 +512,8 @@ Public Module ForkCli
                     Case "update-validate"
                         If StepObj("manifest") IsNot Nothing Then StepArgs.Add(StepObj("manifest").ToString())
                         If StepObj("current") IsNot Nothing Then StepArgs.Add("--current") : StepArgs.Add(StepObj("current").ToString())
+                    Case "cache-stats", "cache-clear"
+                        If StepObj("cache") IsNot Nothing Then StepArgs.Add("--cache") : StepArgs.Add(StepObj("cache").ToString())
                     Case "version", "capabilities", "help"
                     Case Else
                         ' 将对象字段转为通用 --key value 以便扩展
@@ -588,6 +623,8 @@ Public Module ForkCli
         Catalog.Add(ForkCliCatalogItem("manifest-verify", "校验实例与清单一致性", "<manifestFile> <instance> [--game <dir>]"))
         Catalog.Add(ForkCliCatalogItem("mods-check", "Mod 依赖图与冲突预检", "<modsDir|instance>"))
         Catalog.Add(ForkCliCatalogItem("update-validate", "校验可信更新清单", "<update.json> [--current <version>]"))
+        Catalog.Add(ForkCliCatalogItem("cache-stats", "共享下载缓存统计", "[--cache <dir>]"))
+        Catalog.Add(ForkCliCatalogItem("cache-clear", "清理共享下载缓存", "[--cache <dir>]"))
         Catalog.Add(ForkCliCatalogItem("batch", "JSON 批处理自动化", "<requestFile|->"))
         Return Catalog
     End Function

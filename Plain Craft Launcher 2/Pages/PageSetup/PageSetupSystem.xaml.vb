@@ -1,4 +1,4 @@
-Public Class PageSetupSystem
+﻿Public Class PageSetupSystem
 
 
     Private Sub PageSetupSystem_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
@@ -72,6 +72,32 @@ Public Class PageSetupSystem
     '检查启动器更新
     Private Sub BtnSystemUpdate_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnSystemUpdate.Click
         UpdateCheckByButton()
+    End Sub
+
+    'Fork 实验室：共享下载缓存管理
+    Private Sub BtnSystemForkCache_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnSystemForkCache.Click
+        Try
+            Dim CacheRoot = ForkDownloadSharedCacheRoot(PathTemp)
+            Dim Stats = ForkDownloadGetCacheStats(CacheRoot)
+            Dim SizeText As String
+            If Stats.TotalBytes >= 1024 * 1024 * 1024 Then
+                SizeText = (Stats.TotalBytes / 1024 / 1024 / 1024).ToString("0.00") & " GB"
+            ElseIf Stats.TotalBytes >= 1024 * 1024 Then
+                SizeText = (Stats.TotalBytes / 1024 / 1024).ToString("0.00") & " MB"
+            ElseIf Stats.TotalBytes >= 1024 Then
+                SizeText = (Stats.TotalBytes / 1024).ToString("0.00") & " KB"
+            Else
+                SizeText = Stats.TotalBytes & " B"
+            End If
+            Dim MessageText = $"缓存目录：{CacheRoot}{vbCrLf}缓存文件：{Stats.BlobCount} 个，索引：{Stats.IndexCount} 个，占用：{SizeText}{vbCrLf}{vbCrLf}命中共享缓存的下载会直接复用，不再重复联网。是否清理全部共享缓存？"
+            If MyMsgBox(MessageText, "共享下载缓存", "清理缓存", "关闭") = 1 Then
+                Dim Removed = ForkDownloadCacheClear(CacheRoot)
+                Hint($"已清理共享下载缓存，释放 {Removed} 字节", HintType.Green, False)
+            End If
+        Catch ex As Exception
+            Logger.Warn(ex, "管理共享下载缓存失败")
+            Hint("管理共享下载缓存失败：" & ex.Message, HintType.Red, False)
+        End Try
     End Sub
 
     '调试模式
