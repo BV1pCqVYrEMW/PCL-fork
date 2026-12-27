@@ -20,7 +20,7 @@ Public Class ForkManifestVerifyResult
 
     Public ReadOnly Property IsConsistent As Boolean
         Get
-            Return Errors.Count = 0 AndAlso Missing.Count = 0 AndAlso Modified.Count = 0
+            Return Errors.Count = 0 AndAlso Missing.Count = 0 AndAlso Modified.Count = 0 AndAlso Extra.Count = 0
         End Get
     End Property
 

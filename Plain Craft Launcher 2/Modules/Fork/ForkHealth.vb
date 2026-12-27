@@ -237,7 +237,7 @@ Public Module ForkHealth
             Next
         Catch
         End Try
-        Return Candidates.OrderByDescending(Function(P) ForkHealthSafeFileSize(P)).FirstOrDefault()
+        Return If(Candidates.OrderByDescending(Function(P) ForkHealthSafeFileSize(P)).FirstOrDefault(), "")
     End Function
 
     ''' <summary>检查单个实例（版本目录）与共享游戏目录的健康状况。</summary>

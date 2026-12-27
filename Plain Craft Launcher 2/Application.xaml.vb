@@ -5,6 +5,10 @@ Public Class Application
 
     '开始
     Private Sub Application_Startup(sender As Object, e As StartupEventArgs) Handles Me.Startup
+        'Fork 实验室：无头 CLI 模式不初始化窗口与界面，直接输出结果并退出
+        If e.Args.Length > 0 AndAlso (e.Args(0) = "--fork-cli" OrElse e.Args(0) = "--cli") Then
+            Environment.Exit(ForkCliRun(e.Args, VersionBaseName, VersionCode))
+        End If
         Try
             '核心初始化
             MeloongCore.Main.Init("PCL")
