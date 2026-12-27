@@ -274,6 +274,53 @@ Public Class PageInstanceOverall
         End Try
     End Sub
 
+    '健康检查与崩溃急救
+    Private Sub BtnManageHealth_Click(sender As Object, e As EventArgs) Handles BtnManageHealth.Click
+        Dim Instance As McInstance = PageInstanceLeft.Instance
+        If Instance Is Nothing Then Return
+        If McInstanceLock.IsLocked(Instance) Then
+            Hint("该版本正在被修改，请稍后再执行健康检查！", HintType.Red)
+            Return
+        End If
+        Hint("正在扫描实例健康状态……", Log:=False)
+        RunInThread(
+        Sub()
+            Try
+                Dim Report = ForkHealthInspectInstance(Instance.PathVersion, Instance.PathIndie)
+                Logger.Info("实例健康检查：" & vbCrLf & Report.ToSummary())
+                If Report.Issues.All(Function(Item) Item.Level <> "error" AndAlso Item.Level <> "warn") Then
+                    RunInUi(Sub() Hint($"实例 {Instance.Name} 健康评分 {Report.Score}/100，未发现异常", HintType.Green))
+                    Return
+                End If
+                RunInUi(
+                Sub()
+                    Dim Choice = MyMsgBox(Report.ToSummary() & vbCrLf & "请选择处理方式：" & vbCrLf &
+                        "· 智能修复：备份并隔离损坏 Mod，恢复可用配置" & vbCrLf &
+                        "· 安全模式：在智能修复基础上隔离全部 Mod",
+                        "实例健康检查", "智能修复", "安全模式", "暂不处理", IsWarn:=Report.ErrorCount > 0)
+                    If Choice = 3 OrElse Choice = 0 Then Return
+                    RunInThread(
+                    Sub()
+                        Try
+                            Dim Rescue = ForkHealthRescue(Instance.PathVersion, Instance.PathIndie, Choice = 2)
+                            Logger.Info("实例崩溃急救：" & vbCrLf & Rescue.ToSummary())
+                            Dim After = ForkHealthInspectInstance(Instance.PathVersion, Instance.PathIndie)
+                            RunInUi(
+                            Sub()
+                                MyMsgBox(Rescue.ToSummary() & vbCrLf & $"修复后健康评分：{After.Score}/100", "崩溃急救完成",
+                                         If(Rescue.Warnings.Count > 0, "好的", "确定"), IsWarn:=Rescue.Warnings.Count > 0)
+                            End Sub)
+                        Catch ex As Exception
+                            Logger.Error(ex, $"实例崩溃急救失败（{Instance.Name}）", LogBehavior.Alert)
+                        End Try
+                    End Sub)
+                End Sub)
+            Catch ex As Exception
+                Logger.Error(ex, $"实例健康检查失败（{Instance.Name}）", LogBehavior.Alert)
+            End Try
+        End Sub)
+    End Sub
+
     '删除版本
     '修改此代码时，同时修改 PageSelectRight 中的代码
     Private Sub BtnManageDelete_Click(sender As Object, e As EventArgs) Handles BtnManageDelete.Click

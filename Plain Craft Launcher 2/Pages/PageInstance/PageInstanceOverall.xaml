@@ -81,6 +81,12 @@
                         <local:MyButton x:Name="BtnManageCheck" Text="补全文件" MinWidth="140" Padding="13,0" Margin="0,0,20,0" Grid.Column="1" ToolTip="校验版本依赖文件是否完整，并重新下载 Assets 索引与缺失、校验失败的文件。&#xa;若游戏缺失音效，请尝试此项。" />
                         <local:MyButton x:Name="BtnManageDelete" Text="删除版本" MinWidth="140" Padding="13,0" Margin="0,0,20,0" Grid.Column="2" ColorType="Red" />
                     </Grid>
+                    <Grid Margin="0,7,0,2" Height="35">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" SharedSizeGroup="Button" />
+                        </Grid.ColumnDefinitions>
+                        <local:MyButton x:Name="BtnManageHealth" Text="健康检查与急救" MinWidth="140" Padding="13,0" Margin="0,0,20,0" ToolTip="扫描实例文件、Mod 完整性、日志与崩溃报告，支持一键智能修复或安全模式隔离全部 Mod。" />
+                    </Grid>
                 </StackPanel>
             </local:MyCard>
         </StackPanel>
