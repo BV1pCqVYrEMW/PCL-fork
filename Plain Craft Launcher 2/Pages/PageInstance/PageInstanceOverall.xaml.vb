@@ -339,6 +339,31 @@ Public Class PageInstanceOverall
         End Try
     End Sub
 
+    'Mod 依赖图与冲突预检
+    Private Sub BtnManageModCheck_Click(sender As Object, e As EventArgs) Handles BtnManageModCheck.Click
+        Dim Instance As McInstance = PageInstanceLeft.Instance
+        If Instance Is Nothing Then Return
+        Hint("正在分析 Mod 依赖与冲突……", Log:=False)
+        RunInThread(
+        Sub()
+            Try
+                Dim ModsDirectory = Path.Combine(Instance.PathIndie, "mods")
+                Dim Graph = ForkModsAnalyze(ModsDirectory)
+                Logger.Info("Mod 依赖预检：" & vbCrLf & Graph.ToSummary())
+                RunInUi(
+                Sub()
+                    If Graph.IsHealthy AndAlso Graph.WarningCount = 0 Then
+                        Hint($"Mod 预检通过：{Graph.Mods.Count} 个 Mod，未发现依赖/冲突问题", HintType.Green)
+                    Else
+                        MyMsgBox(Graph.ToSummary(), "Mod 依赖与冲突预检", "确定", IsWarn:=Not Graph.IsHealthy)
+                    End If
+                End Sub)
+            Catch ex As Exception
+                Logger.Error(ex, $"Mod 依赖预检失败（{Instance.Name}）", LogBehavior.Alert)
+            End Try
+        End Sub)
+    End Sub
+
     '删除版本
     '修改此代码时，同时修改 PageSelectRight 中的代码
     Private Sub BtnManageDelete_Click(sender As Object, e As EventArgs) Handles BtnManageDelete.Click
