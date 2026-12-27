@@ -1,0 +1,13 @@
+name: tmp-release-v30010
+on: push
+permissions:
+  actions: write
+  contents: read
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger release build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run build.yml --repo BV1pCqVYrEMW/PCL-fork --ref main -f release_tag=v3.00.1.0-fork
