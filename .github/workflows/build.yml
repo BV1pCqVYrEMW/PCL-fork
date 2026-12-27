@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: '可选：发布标签（如 v3.00.0.6-fork）；留空则仅构建'
+        description: '可选：发布标签（如 v3.00.1.0-fork）；留空则仅构建，不发布 Release'
         required: false
         type: string
   # 推送 build-xxxx 仅构建；推送 v*-fork 自动构建、发布并更新 update.json
@@ -20,141 +20,70 @@ jobs:
     permissions:
       actions: write
     steps:
-
-    - name: Delete Old Workflow Runs and Artifacts
-      env:
-        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        REPO: ${{ github.repository }}
-        KEEP_COUNT: '3'
-      run: |
-        set -euo pipefail
-        echo "仓库：$REPO，保留最近 $KEEP_COUNT 次成功构建"
-
-        # 1) 收集历史运行，保留最近 KEEP_COUNT 次成功运行，其余待删
-        gh api --paginate "repos/$REPO/actions/runs?per_page=100" \
-          --jq '.workflow_runs[] | "\(.id)\t\(.status)\t\(.conclusion)"' > runs.tsv || true
-
-        total=$(wc -l < runs.tsv || echo 0)
-        echo "历史运行总数：$total"
-
-        kept=0
-        to_delete=()
-        while IFS=$'\t' read -r id status conclusion; do
-          [ -z "${id:-}" ] && continue
-          if [ "$status" = "completed" ] && [ "$conclusion" = "success" ] && [ "$kept" -lt "$KEEP_COUNT" ]; then
-            kept=$((kept + 1))
-            echo "  保留 #$id（第 $kept 次成功运行）"
-            continue
-          fi
-          # 保留进行中的运行，避免打断
-          if [ "$status" != "completed" ]; then
-            echo "  跳过 #$id（$status，未完成）"
-            continue
-          fi
-          to_delete+=("$id")
-        done < runs.tsv
-
-        echo "待删除运行数：${#to_delete[@]}"
-        for id in "${to_delete[@]}"; do
-          echo "  删除 run #$id"
-          gh api -X DELETE "repos/$REPO/actions/runs/$id" || echo "    删除失败（可能已不存在）"
-        done
-
-        # 2) 清理已失效的 artifact（运行被删后残留的）
-        gh api --paginate "repos/$REPO/actions/artifacts?per_page=100" \
-          --jq '.artifacts[] | select(.expired == true) | .id' | while read -r aid; do
-            [ -z "${aid:-}" ] && continue
-            echo "  删除过期 artifact #$aid"
-            gh api -X DELETE "repos/$REPO/actions/artifacts/$aid" || true
-          done
-
-        echo "清理完成"
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+      - name: Delete Old Workflow Runs and Artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          KEEP_COUNT: '3'
+        run: bash tools/ci/cleanup.sh
 
   build:
     name: Build
     needs: cleanup
     runs-on: windows-latest
-    strategy:  
-       matrix:  
-         configuration: [Debug, Release]
-
+    strategy:
+      matrix:
+        configuration: [Debug, Release]
     steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          submodules: true
 
-    - name: Checkout
-      uses: actions/checkout@v6
-      with:
-        fetch-depth: 1
-        submodules: true
-
-    - name: Set Describe
-      shell: bash
-      run: |
+      - name: Set Describe
+        shell: bash
+        run: |
           describe=`git describe --tags --always`
           echo "describe=$describe" >> $GITHUB_ENV
 
-    - name: Setup MSBuild.exe
-      uses: microsoft/setup-msbuild@v3
-      with:
-        msbuild-architecture: x64
-    
-    - name: Update Help
-      run:  |
-        Set-Location ..
-        git clone https://github.com/LTCatt/PCL2Help.git -b master --single-branch --depth 1
-        Set-Location PCL2Help
-        Remove-Item -Path *.* -Recurse -Force
-        Compress-Archive -Path .\* -DestinationPath .\Help.zip
-        Copy-Item -Path .\Help.zip -Destination "${{ GITHUB.WORKSPACE }}\Plain Craft Launcher 2\Resources\Help.zip" -Force
-        Set-Location ..
-        Remove-Item PCL2Help -Recurse -Force
-        Set-Location ${{ GITHUB.WORKSPACE }}
+      - name: Setup MSBuild.exe
+        uses: microsoft/setup-msbuild@v3
+        with:
+          msbuild-architecture: x64
 
+      - name: Update Help
+        shell: pwsh
+        run: pwsh -NoProfile -File tools/ci/update-help.ps1
 
-    - name: Replace
-      env:
-        PCL_CLIENT_ID: ${{ secrets.CLIENT_ID }}
-        PCL_CURSEFORGE_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
-      run: |
-        $cid = $env:PCL_CLIENT_ID
-        if ([string]::IsNullOrWhiteSpace($cid)) {
-          Write-Host "::warning title=CLIENT_ID 未配置::仓库 Secrets 中没有 CLIENT_ID，将沿用源码内置值。如需覆盖请到 Settings > Secrets and variables > Actions 添加。"
-          $cid = '2e83bd78-5f84-43da-ad36-2eac4a04f1c9'
-        }
-        $cf = $env:PCL_CURSEFORGE_KEY
-        if ([string]::IsNullOrWhiteSpace($cf)) { $cf = '' }
+      - name: Replace
+        shell: pwsh
+        env:
+          PCL_CLIENT_ID: ${{ secrets.CLIENT_ID }}
+          PCL_CURSEFORGE_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: pwsh -NoProfile -File tools/ci/replace-secrets.ps1
 
-        $path = "Plain Craft Launcher 2\Modules\ModSecret.vb"
-        $text = Get-Content $path -Raw -Encoding UTF8
-        $text = $text -replace 'Public OAuthClientId As String = If\(Environment\.GetEnvironmentVariable\("PCL_MS_CLIENT_ID"\), "[^"]*"\)', ('Public OAuthClientId As String = If(Environment.GetEnvironmentVariable("PCL_MS_CLIENT_ID"), "' + $cid + '")')
-        $text = $text -replace 'Public CurseForgeAPIKey As String = If\(Environment\.GetEnvironmentVariable\("PCL_CURSEFORGE_API_KEY"\), "[^"]*"\)', ('Public CurseForgeAPIKey As String = If(Environment.GetEnvironmentVariable("PCL_CURSEFORGE_API_KEY"), "' + $cf + '")')
-        [IO.File]::WriteAllText((Resolve-Path $path), $text, (New-Object Text.UTF8Encoding($false)))
+      - name: Restore NuGet Packages
+        run: dotnet restore PCLCS/PCLCS.csproj
 
-        $path2 = "Plain Craft Launcher 2\Modules\Base\ModBase.vb"
-        $text2 = Get-Content $path2 -Raw -Encoding UTF8
-        $text2 = $text2 -replace 'Public Const CommitHash As String = "[^"]*"', ('Public Const CommitHash As String = "' + '${{ github.sha }}' + '"')
-        [IO.File]::WriteAllText((Resolve-Path $path2), $text2, (New-Object Text.UTF8Encoding($false)))
+      - name: Build
+        run: msbuild "Plain Craft Launcher 2/Plain Craft Launcher 2.vbproj" -p:Configuration=${{ matrix.configuration }}
 
-        Write-Host "替换后校验："
-        Select-String -Path $path -Pattern 'OAuthClientId As String' | ForEach-Object { $_.Line.Trim() }
-        Select-String -Path $path2 -Pattern 'CommitHash As String' | ForEach-Object { $_.Line.Trim() }
-        
-    - name: Restore NuGet Packages
-      run: dotnet restore PCLCS\PCLCS.csproj
+      - name: Rename Debug Build Output
+        if: matrix.configuration == 'Debug'
+        shell: pwsh
+        run: |
+          Copy-Item "Plain Craft Launcher 2/obj/Debug/Plain Craft Launcher 2.exe" "Plain Craft Launcher 2/obj/Debug/Plain Craft Launcher 2_Debug.exe" -Force
 
-    - name: Build
-      run: msbuild "Plain Craft Launcher 2\Plain Craft Launcher 2.vbproj" -p:Configuration=${{ matrix.configuration }}
-
-    - name: Rename Debug Build Output
-      if: matrix.configuration == 'Debug'
-      shell: pwsh
-      run: |
-        Copy-Item "Plain Craft Launcher 2\obj\Debug\Plain Craft Launcher 2.exe" "Plain Craft Launcher 2\obj\Debug\Plain Craft Launcher 2_Debug.exe" -Force
-
-    - name: Upload a Build Artifact
-      uses: actions/upload-artifact@v7
-      with:
-        name: ${{ matrix.configuration }} ${{ env.describe }}
-        path: Plain Craft Launcher 2\obj\${{ matrix.configuration }}\Plain Craft Launcher 2${{ matrix.configuration == 'Debug' && '_Debug' || '' }}.exe
+      - name: Upload a Build Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.configuration }} ${{ env.describe }}
+          path: Plain Craft Launcher 2/obj/${{ matrix.configuration }}/Plain Craft Launcher 2${{ matrix.configuration == 'Debug' && '_Debug' || '' }}.exe
 
   prebuild:
     name: Publish Prebuild Branch
@@ -165,6 +94,9 @@ jobs:
       contents: write
       actions: read
     steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
       - name: Download build artifacts
         uses: actions/download-artifact@v7
         with:
@@ -172,212 +104,26 @@ jobs:
       - name: Publish prebuild branch
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          rm -rf prebuild_assets && mkdir -p prebuild_assets
-          find dist -type f -name '*.exe' -print0 | while IFS= read -r -d '' f; do
-            base=$(basename "$f")
-            case "$base" in
-              *Debug*) cp "$f" "prebuild_assets/Plain Craft Launcher 2_Debug.exe" ;;
-              *) cp "$f" "prebuild_assets/Plain Craft Launcher 2.exe" ;;
-            esac
-          done
-          ls -la dist prebuild_assets
-          test -f "prebuild_assets/Plain Craft Launcher 2_Debug.exe"
-          test -f "prebuild_assets/Plain Craft Launcher 2.exe"
-          cd prebuild_assets
-          sha256sum *.exe > SHA256SUMS.txt
-          cat SHA256SUMS.txt
-          git init -q
-          git checkout -qb prebuild
-          git config user.name "PCL-Fork Release Bot"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -q -m "prebuild ${{ github.sha }}"
-          git push --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git" prebuild:refs/heads/prebuild
+        run: bash tools/ci/prebuild.sh
 
   publish:
-    name: Publish & Update update.json
+    name: Publish Stable Release & Update update.json
     needs: build
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
     runs-on: ubuntu-latest
     permissions:
       contents: write
       actions: read
-
     steps:
-      - name: Resolve release tag
-        run: |
-          set -euo pipefail
-          TAG="${{ inputs.release_tag }}"
-          if [ -z "$TAG" ]; then TAG="${GITHUB_REF_NAME}"; fi
-          case "$TAG" in
-            v*-fork) ;;
-            *) echo "::error::发布标签必须形如 vX.X.X-fork：$TAG"; exit 1 ;;
-          esac
-          VERSION="${TAG#v}"
-          VERSION="${VERSION%-fork}"
-          echo "TAG=$TAG" >> "$GITHUB_ENV"
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "发布标签：$TAG，版本：$VERSION"
-
       - name: Checkout main
         uses: actions/checkout@v6
         with:
           ref: main
           fetch-depth: 0
           persist-credentials: true
-
-      - name: Validate version and resolve versionCode
-        run: |
-          set -euo pipefail
-          SOURCE_VERSION=$(sed -n 's/.*VersionBaseName As String = "\([^"]*\)".*/\1/p' "Plain Craft Launcher 2/Modules/Base/ModBase.vb" | head -n1)
-          if [ -z "$SOURCE_VERSION" ]; then echo "::error::未能读取源码 VersionBaseName"; exit 1; fi
-          if [ "$SOURCE_VERSION" != "$VERSION" ]; then
-            echo "::error::标签版本 ${VERSION} 与源码 VersionBaseName ${SOURCE_VERSION} 不一致，请先同步版本号"
-            exit 1
-          fi
-          VERSION_CODE=$(grep -m1 -oE 'Public Const VersionCode As Integer = [0-9]+' "Plain Craft Launcher 2/Modules/Base/ModBase.vb" | grep -oE '[0-9]+$')
-          if [ -z "$VERSION_CODE" ]; then echo "::error::未能读取 VersionCode"; exit 1; fi
-          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
-          echo "源码版本：${SOURCE_VERSION}，VersionCode：${VERSION_CODE}"
-
-      - name: Download build artifacts
+      - name: Publish stable release and update manifest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          rm -rf dist release_assets
-          mkdir -p dist release_assets
-          gh run download "${{ github.run_id }}" --repo "$REPO" --dir dist
-          find dist -type f -name "*.exe" -print0 | while IFS= read -r -d '' f; do
-            artifact_dir=$(basename "$(dirname "$f")")
-            case "$artifact_dir" in
-              Debug*) out="Plain Craft Launcher 2_Debug.exe" ;;
-              Release*) out="Plain Craft Launcher 2.exe" ;;
-              *) out="Plain Craft Launcher 2_${artifact_dir// /-}.exe" ;;
-            esac
-            cp "$f" "release_assets/${out}"
-            echo "产物：${out}"
-          done
-          if [ ! -f "release_assets/Plain Craft Launcher 2_Debug.exe" ] || [ ! -f "release_assets/Plain Craft Launcher 2.exe" ]; then
-            echo "::error::未找到完整的 Debug/Release 构建产物"
-            ls -la dist release_assets
-            exit 1
-          fi
-          ls -lh release_assets
-          (cd release_assets && sha256sum *.exe > SHA256SUMS.txt)
-
-      - name: Prepare release notes and changelog entry
-        env:
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          PREV_TAG=$(git tag --list 'v*-fork' --sort=-v:refname | grep -vx "$TAG" | head -n1 || true)
-          if [ -n "$PREV_TAG" ]; then
-            RANGE="${PREV_TAG}..${TAG}"
-            echo "上一版本标签：${PREV_TAG}"
-          else
-            RANGE="${TAG}"
-            echo "未找到上一版本标签，使用当前标签历史"
-          fi
-          CHANGES=$(git log --no-merges --pretty=format:'- %s' "$RANGE" | grep -vE '^- (chore: 自动更新 update\.json|chore: 清理临时|chore: 临时触发|chore: 移除临时|chore: 应用自动更新)' || true)
-          if [ -z "$CHANGES" ]; then CHANGES="- 例行更新"; fi
-          printf '%s\n' "$CHANGES" > /tmp/changes.md
-          cat > /tmp/release_notes.md <<EOF
-          ## PCL-Fork ${VERSION}（预发布）
-          基于 PCL 的第三方二次创作版本，**非官方作品**。原作者：龙腾猫跃（LTCat），请优先支持[官方版本](https://meloong.com/pcl)。
-
-          对应提交：\`${GITHUB_SHA}\`
-          构建工作流：Build #${GITHUB_RUN_ID}（https://github.com/${REPO}/actions/runs/${GITHUB_RUN_ID}）
-
-          ### 本版改动
-          ${CHANGES}
-
-          ### 使用说明
-          - 正版登录已隐藏（Minecraft API 对未审批应用返回 403），请使用离线登录或 authlib-injector 外置登录
-          - 产物未做代码签名，启动时可能出现 SmartScreen 提示，属正常现象
-          - Release 包为正式编译配置，Debug 包含调试信息
-
-          ### 免责声明
-          本版本为预发布测试版本，用户使用产生的所有后果由用户自身承担。
-          EOF
-          cat /tmp/release_notes.md
-
-      - name: Create GitHub Release if missing
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-            echo "Release ${TAG} 已存在，跳过创建"
-          else
-            gh release create "$TAG" release_assets/* \
-              --repo "$REPO" --prerelease \
-              --title "PCL-Fork ${VERSION}（预发布）" \
-              --notes-file /tmp/release_notes.md
-            echo "已创建预发布：https://github.com/${REPO}/releases/tag/${TAG}"
-          fi
-
-      - name: Update update.json and changelog.md on main
-        env:
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          git config user.name "PCL-Fork Release Bot"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git fetch origin main
-          git rebase origin/main
-          python3 - "$VERSION" "$VERSION_CODE" "$TAG" "$REPO" <<'PY'
-          import datetime
-          import hashlib
-          import json
-          import sys
-          from pathlib import Path
-
-          version, version_code, tag, repo = sys.argv[1:5]
-
-          def file_sha256(name: str) -> str:
-              digest = hashlib.sha256()
-              with open(Path("release_assets") / name, "rb") as handle:
-                  for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-                      digest.update(chunk)
-              return digest.hexdigest()
-
-          update = {
-              "version": version,
-              "versionCode": int(version_code),
-              "zipUrl": f"https://github.com/{repo}/releases/tag/{tag}",
-              "changelog": f"https://raw.githubusercontent.com/{repo}/main/changelog.md",
-              "channel": "beta",
-              "publishedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-              "sha256": {
-                  "release": file_sha256("Plain Craft Launcher 2.exe"),
-                  "debug": file_sha256("Plain Craft Launcher 2_Debug.exe"),
-              },
-          }
-          Path("update.json").write_text(json.dumps(update, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-          PY
-          if ! grep -qE "^##[[:space:]]+${VERSION}([（(]|$)" changelog.md; then
-            TODAY=$(TZ=Asia/Shanghai date +%F)
-            {
-              printf '## %s（%s）\n' "$VERSION" "$TODAY"
-              cat /tmp/changes.md
-              echo
-              cat changelog.md
-            } > /tmp/changelog.new
-            mv /tmp/changelog.new changelog.md
-            echo "已向 changelog.md 顶部追加 ${VERSION} 更新日志"
-          else
-            echo "changelog.md 已包含 ${VERSION} 的更新日志，跳过追加"
-          fi
-          if git diff --quiet -- update.json changelog.md; then
-            echo "update.json 与 changelog.md 无变化，无需提交"
-          else
-            git add update.json changelog.md
-            git commit -m "chore: 自动更新 update.json 至 ${TAG} [skip ci]"
-            git push origin HEAD:main
-            echo "已推送更新清单：https://raw.githubusercontent.com/${REPO}/main/update.json"
-          fi
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: bash tools/ci/publish.sh
