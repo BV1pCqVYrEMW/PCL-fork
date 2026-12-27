@@ -156,6 +156,46 @@ jobs:
         name: ${{ matrix.configuration }} ${{ env.describe }}
         path: Plain Craft Launcher 2\obj\${{ matrix.configuration }}\Plain Craft Launcher 2${{ matrix.configuration == 'Debug' && '_Debug' || '' }}.exe
 
+  prebuild:
+    name: Publish Prebuild Branch
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.release_tag == ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v7
+        with:
+          path: dist
+      - name: Publish prebuild branch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          rm -rf prebuild_assets && mkdir -p prebuild_assets
+          find dist -type f -name '*.exe' -print0 | while IFS= read -r -d '' f; do
+            base=$(basename "$f")
+            case "$base" in
+              *Debug*) cp "$f" "prebuild_assets/Plain Craft Launcher 2_Debug.exe" ;;
+              *) cp "$f" "prebuild_assets/Plain Craft Launcher 2.exe" ;;
+            esac
+          done
+          ls -la dist prebuild_assets
+          test -f "prebuild_assets/Plain Craft Launcher 2_Debug.exe"
+          test -f "prebuild_assets/Plain Craft Launcher 2.exe"
+          cd prebuild_assets
+          sha256sum *.exe > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          git init -q
+          git checkout -qb prebuild
+          git config user.name "PCL-Fork Release Bot"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "prebuild ${{ github.sha }}"
+          git push --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git" prebuild:refs/heads/prebuild
+
   publish:
     name: Publish & Update update.json
     needs: build
