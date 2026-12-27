@@ -321,6 +321,24 @@ Public Class PageInstanceOverall
         End Sub)
     End Sub
 
+    '导出可复现实例清单
+    Private Sub BtnManageExportManifest_Click(sender As Object, e As EventArgs) Handles BtnManageExportManifest.Click
+        Dim Instance As McInstance = PageInstanceLeft.Instance
+        If Instance Is Nothing Then Return
+        Try
+            Dim SavePath As String = Dialogs.SaveFile("保存实例清单", Instance.Name & "-manifest.json", filter:={("json", "实例清单文件")})
+            If String.IsNullOrWhiteSpace(SavePath) Then Return
+            Dim Json = ForkManifestExport(Instance.PathVersion, Instance.PathIndie, SavePath)
+            Dim Verify = ForkManifestVerify(Json, Instance.PathVersion, Instance.PathIndie)
+            Logger.Info("实例清单导出：" & vbCrLf & Verify.ToSummary())
+            RunInUi(Sub()
+                        MyMsgBox($"实例清单已导出：{SavePath}{vbCrLf}{vbCrLf}{Verify.ToSummary()}", "导出可复现实例清单", "确定", IsWarn:=Not Verify.IsConsistent)
+                    End Sub)
+        Catch ex As Exception
+            Logger.Error(ex, $"导出实例清单失败（{Instance.Name}）", LogBehavior.Alert)
+        End Try
+    End Sub
+
     '删除版本
     '修改此代码时，同时修改 PageSelectRight 中的代码
     Private Sub BtnManageDelete_Click(sender As Object, e As EventArgs) Handles BtnManageDelete.Click

@@ -255,6 +255,7 @@
     <Compile Include="Modules\Minecraft\ModWatcher.vb" />
     <Compile Include="Modules\Fork\ForkCore.vb" />
     <Compile Include="Modules\Fork\ForkHealth.vb" />
+    <Compile Include="Modules\Fork\ForkManifest.vb" />
     <Compile Include="Modules\ModSecret.vb" />
     <Compile Include="Pages\PageDownload\Resource\PageResource.xaml.vb">
       <DependentUpon>PageResource.xaml</DependentUpon>
