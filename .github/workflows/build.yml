@@ -79,7 +79,7 @@ jobs:
         shell: pwsh
         run: |
           $log = Join-Path $env:RUNNER_TEMP "build-${{ matrix.configuration }}.log"
-          & msbuild "Plain Craft Launcher 2/Plain Craft Launcher 2.vbproj" "-p:Configuration=${{ matrix.configuration }}" 2>&1 | Tee-Object -FilePath $log
+          & msbuild "Plain Craft Launcher 2/Plain Craft Launcher 2.vbproj" "-p:Configuration=${{ matrix.configuration }}" "-p:Deterministic=true" "-p:PathMap=$env:GITHUB_WORKSPACE=." 2>&1 | Tee-Object -FilePath $log
           $code = $LASTEXITCODE
           if ($code -ne 0) {
             Select-String -Path $log -Pattern ': error (BC|MSB|CS|NETSDK)[0-9]+' | Select-Object -First 40 | ForEach-Object {
