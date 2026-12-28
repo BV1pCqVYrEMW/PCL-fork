@@ -76,7 +76,18 @@ jobs:
         run: dotnet restore PCLCS/PCLCS.csproj
 
       - name: Build
-        run: msbuild "Plain Craft Launcher 2/Plain Craft Launcher 2.vbproj" -p:Configuration=${{ matrix.configuration }}
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP "build-${{ matrix.configuration }}.log"
+          & msbuild "Plain Craft Launcher 2/Plain Craft Launcher 2.vbproj" "-p:Configuration=${{ matrix.configuration }}" 2>&1 | Tee-Object -FilePath $log
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            Select-String -Path $log -Pattern ': error (BC|MSB|CS|NETSDK)[0-9]+' | Select-Object -First 40 | ForEach-Object {
+              $line = $_.Line -replace '\r', '' -replace '%', '%25' -replace '\n', '%0A'
+              Write-Host "::error::$line"
+            }
+            exit $code
+          }
 
       - name: Rename Debug Build Output
         if: matrix.configuration == 'Debug'
