@@ -1,12 +1,12 @@
 {
-  "version": "3.00.1.0",
-  "versionCode": 430,
-  "zipUrl": "https://github.com/BV1pCqVYrEMW/PCL-fork/releases/tag/v3.00.1.0-fork",
+  "version": "3.00.1.1",
+  "versionCode": 431,
+  "zipUrl": "https://github.com/BV1pCqVYrEMW/PCL-fork/releases/tag/v3.00.1.1-fork",
   "changelog": "https://raw.githubusercontent.com/BV1pCqVYrEMW/PCL-fork/main/changelog.md",
   "channel": "stable",
-  "publishedAt": "2026-12-27T04:36:11Z",
+  "publishedAt": "2026-12-28T14:20:50Z",
   "sha256": {
-    "release": "14609b259b670f7c8649f376019d12a57236211ab7103da0f2e5ee1bcc041ea0",
-    "debug": "6a74540b3f5a60dd4abc84517aa4e7f4bf321888ed38a32921da4da63ef939eb"
+    "release": "5db0db63d1a263df9fbb2eb08d4bcffc1e984e032e5e4bde5781dfd377dfe803",
+    "debug": "ab9313ec8fd0a27852603cad63ac62e16085be71573a6d83fd184cb26fe1ccb1"
   }
 }
