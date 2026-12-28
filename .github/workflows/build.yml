@@ -3,6 +3,15 @@ on:
   # 网页 Actions 页面手动触发；可填写 release_tag 复用发布与更新清单流程
   workflow_dispatch:
     inputs:
+      build_target:
+        description: '构建目标：both=同时构建 Debug 和 Release，release=仅构建 Release，debug=仅构建 Debug'
+        required: false
+        default: both
+        type: choice
+        options:
+          - both
+          - release
+          - debug
       release_tag:
         description: '可选：发布标签（如 v3.00.1.0-fork）；留空则仅构建，不发布 Release'
         required: false
@@ -42,7 +51,7 @@ jobs:
     runs-on: windows-latest
     strategy:
       matrix:
-        configuration: [Debug, Release]
+        configuration: ${{ fromJSON(inputs.build_target == 'debug' && '["Debug"]' || inputs.build_target == 'release' && '["Release"]' || '["Debug","Release"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -108,7 +117,7 @@ jobs:
   prebuild:
     name: Publish Prebuild Branch
     needs: build
-    if: github.event_name == 'workflow_dispatch' && inputs.release_tag == ''
+    if: github.event_name == 'workflow_dispatch' && inputs.release_tag == '' && (inputs.build_target == '' || inputs.build_target == 'both')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -129,7 +138,7 @@ jobs:
   publish:
     name: Publish Stable Release & Update update.json
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/release/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/release/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && (inputs.build_target == '' || inputs.build_target == 'both'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
