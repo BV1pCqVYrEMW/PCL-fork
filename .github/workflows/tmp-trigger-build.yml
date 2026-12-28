@@ -1,0 +1,23 @@
+name: tmp-trigger-build
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/tmp-trigger-build.yml'
+permissions:
+  actions: write
+  contents: read
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Dispatch Build if trigger file exists
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -f .github/workflows/tmp-trigger-build.yml ]; then
+            gh workflow run build.yml --repo "${{ github.repository }}" --ref main
+          else
+            echo "trigger file removed; skip"
+          fi
