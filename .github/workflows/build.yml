@@ -69,7 +69,6 @@ jobs:
         shell: pwsh
         env:
           PCL_CLIENT_ID: ${{ secrets.CLIENT_ID }}
-          PCL_CURSEFORGE_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
           COMMIT_SHA: ${{ github.sha }}
         run: pwsh -NoProfile -File tools/ci/replace-secrets.ps1
 
