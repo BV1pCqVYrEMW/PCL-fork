@@ -1,0 +1,2 @@
+4b3fa4f5dd5e20b83fe4b90e8e59ec169a38a3366f3babd1244c26be6432b3df  Plain Craft Launcher 2.exe
+5f2c52f2aabb66d5a2c8dcba9a09b52b0b7ba185db3b303fb270f8e8353f51c7  Plain Craft Launcher 2_Debug.exe
