@@ -3,7 +3,7 @@
 ## 3.00.1.1（2026-12-28）
 ### 安全与隐私
 - 修复本地智能诊断报告可能泄露凭据的问题：Cookie、Authorization（Basic/Bearer/Digest）、accessToken/refreshToken/password/clientToken、命令行密码参数、SESSDATA、IPv6、用户名与玩家名、裸 JWT 及 GitHub 令牌等均会脱敏，导出报告与终端输出保持一致
-- 修复诊断规则在超长日志下可能卡死或漏检的问颛㼚限制正则回溯并恢复整行错误扫描，超长单行日志也能快速完成诊断
+- 修复诊断规则在超长日志下可能卡死或漏检的问题：限制正则回溯并恢复整行错误扫描，超长单行日志也能快速完成诊断
 - 修复更新清单校验：`zipUrl` 仅允许本项目 GitHub Release 的合法 HTTPS 地址，校验失败时不再提示更新
 - 加固实例清单校验：严格核对文件大小与 SHA256，缺失、非法或重复的条目以及额外文件、路径穿越都会报错
 - 限制版本 JSON、options.txt、Mod 元数据（zip 条目）、工作流/上下文/批处理/清单等外部输入的读取体积，避免超大文件或压缩炸弹
@@ -15,7 +15,7 @@
 - 修复 Mod 预检在版本目录下定位共享游戏 `mods` 目录的问题，不再把版本核心 Jar 误当 Mod 扫描；缺少 `mods` 目录时明确报错
 
 ### 命令行（--fork-cli）
-- 修复 `--help` 被当作普通选项值误判的问颛（如 `theme create --desc -h`），`health --help` 正常返回帮助
+- 修复 `--help` 被当作普通选项值误判的问题（如 `theme create --desc -h`），`health --help` 正常返回帮助
 - `version` 与 `capabilities` 拒绝多余位置参数
 - `--out` 写入失败时返回退出码 3 并输出错误信息
 - 批处理步骤缺少 `command` 时明确报错并失败
