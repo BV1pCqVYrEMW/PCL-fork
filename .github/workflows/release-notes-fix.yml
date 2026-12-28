@@ -1,0 +1,50 @@
+name: release-notes-fix
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/release-notes-fix.yml
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: BV1pCqVYrEMW/PCL-fork
+        run: |
+          cat > /tmp/notes.md <<'EOF'
+          基于 PCL 的第三方二次创作版本，**非官方作品**。原作者：龙腾猫跃（LTCat），请优先支持[官方版本](https://meloong.com/pcl)。
+
+          ## 3.00.1.1 更新内容
+
+          ### 安全与隐私
+          - 修复本地智能诊断报告可能泄露凭据的问题：Cookie、Authorization（Basic/Bearer/Digest）、accessToken/refreshToken/password/clientToken、命令行密码参数、SESSDATA、IPv6、用户名与玩家名、裸 JWT 及 GitHub 令牌等均会脱敏，导出报告与终端输出保持一致
+          - 修复诊断规则在超长日志下可能卡死或漏检的问题：限制正则回溯并恢复整行错误扫描，超长单行日志也能快速完成诊断
+          - 修复更新清单校验：`zipUrl` 仅允许本项目 GitHub Release 的合法 HTTPS 地址，校验失败时不再提示更新
+          - 加固实例清单校验：严格核对文件大小与 SHA256，缺失、非法或重复的条目以及额外文件、路径穿越都会报错
+          - 限制版本 JSON、options.txt、Mod 元数据（zip 条目）、工作流/上下文/批处理/清单等外部输入的读取体积，避免超大文件或压缩炸弹
+
+          ### 体验与稳定性
+          - 共享下载缓存统一到 `%LOCALAPPDATA%\PCL\Fork\SharedCache`，新增 2GB 容量上限并按最近使用时间自动清理
+          - 崩溃急救在共享游戏目录下只做只读备份并提示，不再移动其他实例的日志、崩溃报告或 Mod；新增 `--dry-run` 演练；备份按修改时间选择最新；隔离或恢复失败时正确返回失败
+          - 修复工作流条件引号异常；工作流与批处理步骤增加异常隔离和结构化错误返回；`workflow-run` 增加调用链判环，扩展钩子禁止同调用链重入，避免自引用导致崩溃或输出急剧膨胀
+          - 修复 Mod 预检在版本目录下定位共享游戏 `mods` 目录的问题，不再把版本核心 Jar 误当 Mod 扫描；缺少 `mods` 目录时明确报错
+
+          ### 命令行（--fork-cli）
+          - 修复 `--help` 被当作普通选项值误判的问题（如 `theme create --desc -h`），`health --help` 正常返回帮助
+          - `version` 与 `capabilities` 拒绝多余位置参数
+          - `--out` 写入失败时返回退出码 3 并输出错误信息
+          - 批处理步骤缺少 `command` 时明确报错并失败
+          - 主题包名拒绝 Windows 保留设备名（CON、PRN、AUX、NUL、COM1…）及以点或空格结尾的名称
+          - 修复 `diagnose --export` 导出文件与终端输出 findings 数量不一致的问题
+
+          ---
+          - 正版登录已隐藏（Minecraft API 对未审批应用返回 403），请使用离线登录或 authlib-injector 外置登录
+          - 产物未做代码签名，启动时可能出现 SmartScreen 提示，属正常现象
+          - Release 包为正式编译配置，Debug 包含调试信息
+          - 本版本为正式发布版本，用户使用产生的所有后果由用户自身承担。
+          EOF
+          gh release edit v3.00.1.1-fork --notes-file /tmp/notes.md
