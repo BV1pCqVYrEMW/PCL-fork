@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - name: Test release-only build
+      - name: Test default both build
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
@@ -20,7 +20,7 @@ jobs:
           set -euo pipefail
           if [ ! -f .github/workflows/tmp-test-build-targets.yml ]; then echo 'trigger file removed; skip'; exit 0; fi
           before=$(gh run list --repo "$REPO" --workflow build.yml --limit 1 --json databaseId --jq '.[0].databaseId // 0')
-          gh workflow run build.yml --repo "$REPO" --ref main -f build_target=release
+          gh workflow run build.yml --repo "$REPO" --ref main
           id=""
           for i in $(seq 1 30); do
             id=$(gh run list --repo "$REPO" --workflow build.yml --limit 1 --json databaseId --jq '.[0].databaseId // 0')
@@ -28,7 +28,7 @@ jobs:
             sleep 3
           done
           if [ -z "$id" ] || [ "$id" = "$before" ]; then echo "no new run"; exit 1; fi
-          echo "dispatched release-only run $id"
+          echo "dispatched default both run $id"
           status=''
           for i in $(seq 1 90); do
             status=$(gh run view "$id" --repo "$REPO" --json status,conclusion --jq '.status + ":" + (.conclusion // "")')
