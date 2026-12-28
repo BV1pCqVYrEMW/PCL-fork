@@ -11,6 +11,7 @@ jobs:
   dispatch:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v6
       - name: Test debug-only and release-only builds sequentially
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -40,7 +41,5 @@ jobs:
             done
             case "$status" in completed:success) echo "run $id ok" ;; *) echo "run $id failed: $status"; gh run view "$id" --repo "$REPO" --log-failed | tail -80 || true; exit 1 ;; esac
           }
-          # 注意：checkout 后临时 workflow 文件一定存在；但删除提交也会触发本工作流
-          if [ ! -d .github ]; then echo skip; exit 0; fi
           dispatch_and_wait debug
           dispatch_and_wait release
