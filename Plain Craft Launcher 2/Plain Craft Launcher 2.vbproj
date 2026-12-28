@@ -47,7 +47,7 @@
     <Optimize>false</Optimize>
     <WarningLevel>1</WarningLevel>
     <RunCodeAnalysis>false</RunCodeAnalysis>
-    <DefineConstants>DEBUG;SNAPSHOT</DefineConstants>
+    <DefineConstants>DEBUG,SNAPSHOT</DefineConstants>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Snapshot|AnyCPU' ">
     <PlatformTarget>AnyCPU</PlatformTarget>
