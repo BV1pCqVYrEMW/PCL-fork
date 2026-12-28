@@ -98,10 +98,6 @@ jobs:
             exit $code
           }
 
-      - name: Scrub Build Paths
-        shell: pwsh
-        run: pwsh -NoProfile -File tools/ci/scrub-build-paths.ps1 "Plain Craft Launcher 2/obj/${{ matrix.configuration }}/Plain Craft Launcher 2.exe"
-
       - name: Rename Debug Build Output
         if: matrix.configuration == 'Debug'
         shell: pwsh

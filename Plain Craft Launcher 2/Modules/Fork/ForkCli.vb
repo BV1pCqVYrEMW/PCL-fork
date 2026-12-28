@@ -68,6 +68,8 @@ Public Module ForkCli
 
     <ThreadStatic>
     Private _ForkCliDepth As Integer
+    <ThreadStatic>
+    Private _ForkCliActiveWorkflows As List(Of String)
 
     Private ReadOnly ForkCliValueOptions As String() = {"--game", "--dest", "--current", "--file", "--out"}
     Private ReadOnly ForkCliFlagNames As String() = {"--json", "--safe", "--dry-run", "--help", "--quiet"}
@@ -139,12 +141,32 @@ Public Module ForkCli
         End Try
     End Function
 
+    ''' <summary>按与 ForkCliParse 相同的规则判断是否请求帮助；跳过选项值时不会把 "-h"/"--help" 误判为帮助。</summary>
     Private Function ForkCliWantsHelp(args As String()) As Boolean
         If args Is Nothing Then Return False
-        For Each Item In args
-            If Item = "--" Then Exit For
-            If String.Equals(Item, "--help", StringComparison.OrdinalIgnoreCase) OrElse String.Equals(Item, "-h", StringComparison.OrdinalIgnoreCase) Then Return True
-        Next
+        Dim Index = 0
+        While Index < args.Length
+            Dim Item = args(Index)
+            If Item Is Nothing Then
+                Index += 1
+                Continue While
+            End If
+            If Item = "--" Then Exit While
+            If Item.StartsWith("--", StringComparison.Ordinal) Then
+                Dim Eq = Item.IndexOf("="c)
+                If Eq <= 0 Then
+                    Dim Name = Item.ToLowerInvariant()
+                    Dim TakesNextAsValue = Not ForkCliFlagNames.Contains(Name) AndAlso
+                                          Index + 1 < args.Length AndAlso args(Index + 1) IsNot Nothing AndAlso
+                                          Not args(Index + 1).StartsWith("--", StringComparison.Ordinal)
+                    If Name = "--help" AndAlso Not TakesNextAsValue Then Return True
+                    If TakesNextAsValue Then Index += 1
+                End If
+            ElseIf Item = "-h" Then
+                Return True
+            End If
+            Index += 1
+        End While
         Return False
     End Function
 
@@ -646,6 +668,35 @@ Public Module ForkCli
     End Function
 
     Private Function ForkCliCmdWorkflowRun(args As String(), AppVersion As String, AppVersionCode As Integer) As ForkCliOutcome
+        ' 以当前线程的调用链检测同一工作流文件的直接/间接循环调用；这也避免了“分支自引用”导致结果指数放大
+        Dim Options = ForkCliParse(args)
+        Dim WorkflowPath As String = Nothing
+        If Options.Positionals.Count = 1 AndAlso Not Options.HasUnknownOption("--context") AndAlso Not Options.HasUnknownFlag() Then
+            Dim Candidate = Options.Positionals(0)
+            If File.Exists(Candidate) Then
+                Try
+                    WorkflowPath = Path.GetFullPath(Candidate)
+                Catch
+                    WorkflowPath = Nothing
+                End Try
+            End If
+        End If
+        If WorkflowPath IsNot Nothing Then
+            If _ForkCliActiveWorkflows Is Nothing Then _ForkCliActiveWorkflows = New List(Of String)()
+            If _ForkCliActiveWorkflows.Any(Function(P) String.Equals(P, WorkflowPath, StringComparison.OrdinalIgnoreCase)) Then
+                Return ForkCliBusinessError("workflow-run", "检测到工作流循环调用（同一工作流已在当前调用链中执行）：" & WorkflowPath)
+            End If
+            _ForkCliActiveWorkflows.Add(WorkflowPath)
+            Try
+                Return ForkCliCmdWorkflowRunCore(args, AppVersion, AppVersionCode)
+            Finally
+                _ForkCliActiveWorkflows.RemoveAt(_ForkCliActiveWorkflows.Count - 1)
+            End Try
+        End If
+        Return ForkCliCmdWorkflowRunCore(args, AppVersion, AppVersionCode)
+    End Function
+
+    Private Function ForkCliCmdWorkflowRunCore(args As String(), AppVersion As String, AppVersionCode As Integer) As ForkCliOutcome
         Dim Options = ForkCliParse(args)
         If Options.HasUnknownOption("--context") OrElse Options.HasUnknownFlag() Then Return ForkCliUsageError("workflow-run", "workflow-run 仅支持 --context <变量.json>")
         If Options.Positionals.Count <> 1 Then Return ForkCliUsageError("workflow-run", "用法：workflow-run <工作流.json> [--context <变量.json>]")
@@ -820,7 +871,7 @@ Public Module ForkCli
         Return If(DirectoryPath, "").Trim().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
     End Function
 
-    ''' <summary>解析 mods-check 的目标目录：Mod 目录、隔离实例目录或共享游戏根目录。</summary>
+    ''' <summary>解析 mods-check 的目标目录：Mod 目录、隔离实例目录或共享游戏根目录；找不到 mods 时返回空串而不是把版本核心 Jar 当 Mod 扫描。</summary>
     Private Function ForkCliResolveModsDirectory(Target As String) As String
         Try
             Dim Full = Path.GetFullPath(Target)
@@ -835,6 +886,15 @@ Public Module ForkCli
                 ' 版本目录但没有对应 mods 目录时，不再把版本核心 Jar 误当 Mod 扫描
                 If String.Equals(Path.GetFileName(ForkCliTrimPath(Path.GetDirectoryName(ForkCliTrimPath(Full)))), "versions", StringComparison.OrdinalIgnoreCase) OrElse
                    File.Exists(Path.Combine(Full, TargetName & ".json")) Then
+                    Return ""
+                End If
+            End If
+            ' InferredGame 等于 Full 时：若 Full 是版本目录（有 <name>.json）或游戏根目录（有 versions/saves），
+            ' 只是缺少 mods 文件夹，不能把目录本身当成 Mod 目录扫描。
+            If InferredGame.Length > 0 AndAlso String.Equals(InferredGame, ForkCliTrimPath(Full), StringComparison.OrdinalIgnoreCase) Then
+                If File.Exists(Path.Combine(Full, TargetName & ".json")) OrElse
+                   Directory.Exists(Path.Combine(Full, "versions")) OrElse
+                   Directory.Exists(Path.Combine(Full, "saves")) Then
                     Return ""
                 End If
             End If

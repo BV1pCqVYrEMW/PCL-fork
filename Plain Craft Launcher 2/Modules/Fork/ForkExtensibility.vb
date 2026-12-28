@@ -54,6 +54,9 @@ Public Module ForkExtensibility
         "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
         "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"}
 
+    <ThreadStatic>
+    Private _ForkExtActiveHooks As HashSet(Of String)
+
     Private Function ForkExtValidateThemeName(Name As String) As String
         Dim CleanName = If(Name, "").Trim()
         If CleanName.Length = 0 OrElse CleanName.Length > 40 Then Return "主题包名称长度必须为 1~40"
@@ -328,6 +331,29 @@ Public Module ForkExtensibility
 
     ''' <summary>运行匹配某钩子的全部启用扩展工作流。</summary>
     Public Function ForkExtensionRunHook(Root As String, HookName As String, Context As JObject, AppVersion As String, AppVersionCode As Integer) As JObject
+        ' 同一线程调用链中禁止同一钩子重入，避免扩展工作流通过 extensions run-hook 循环/分支自引用导致结果指数放大
+        Dim CleanHook = If(HookName, "").Trim().ToLowerInvariant()
+        Dim HookKey = ForkExtRoot(Root).ToLowerInvariant() & "|" & CleanHook
+        If _ForkExtActiveHooks Is Nothing Then _ForkExtActiveHooks = New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+        If Not _ForkExtActiveHooks.Add(HookKey) Then
+            Dim Looping As New JObject()
+            Looping("hook") = CleanHook
+            Looping("matchedExtensions") = 0
+            Looping("succeeded") = 0
+            Looping("failed") = 1
+            Looping("results") = New JArray()
+            Looping("error") = "扩展钩子循环调用：" & CleanHook
+            Looping("summary") = $"检测到扩展钩子循环调用（同一钩子已在当前调用链中执行）：{CleanHook}"
+            Return Looping
+        End If
+        Try
+            Return ForkExtensionRunHookCore(Root, HookName, Context, AppVersion, AppVersionCode)
+        Finally
+            _ForkExtActiveHooks.Remove(HookKey)
+        End Try
+    End Function
+
+    Private Function ForkExtensionRunHookCore(Root As String, HookName As String, Context As JObject, AppVersion As String, AppVersionCode As Integer) As JObject
         Dim CleanHook = If(HookName, "").Trim().ToLowerInvariant()
         Dim Results As New JArray()
         Dim Matched As Integer = 0

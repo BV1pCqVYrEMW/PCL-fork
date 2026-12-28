@@ -88,11 +88,12 @@ Public Module ForkHealth
     Private Const MaxVersionJsonBytes As Long = 4L * 1024 * 1024
     Private Const MaxOptionsTextBytes As Long = 4L * 1024 * 1024
 
-    ''' <summary>推断实例对应的游戏根目录（versions 的上一级）；存在实例本地 mods/options 时视为版本隔离目录。</summary>
+    ''' <summary>推断实例对应的游戏根目录（versions 的上一级）；存在实例本地 mods/saves 时视为版本隔离目录（与 PCL 的 PathIndie 自动隔离判定一致）。</summary>
     Public Function ForkHealthInferGameDirectory(InstanceDirectory As String) As String
         Dim Root = ForkHealthTrimDirectory(InstanceDirectory)
         If Root.Length = 0 Then Return ""
-        If Directory.Exists(Path.Combine(Root, "mods")) OrElse File.Exists(Path.Combine(Root, "options.txt")) Then Return Root
+        ' 仅凭 options.txt 不足以判定隔离目录（版本目录里可能有历史残留的 options.txt），否则会把版本目录误当游戏根
+        If Directory.Exists(Path.Combine(Root, "mods")) OrElse Directory.Exists(Path.Combine(Root, "saves")) Then Return Root
         Dim Parent = Directory.GetParent(Root)
         If Parent IsNot Nothing Then
             Dim ParentOfParent = Parent.Parent
@@ -525,6 +526,8 @@ Public Module ForkHealth
         If SharedGameRoot Then
             Result.Warnings.Add($"检测到共享游戏目录（{GameRoot}）：为避免影响其他实例，本次仅备份日志/崩溃报告/配置副本，不移动或修改共享目录中的文件；如需完整急救，请启用版本隔离或为实例指定独立游戏目录。")
         End If
+        ' 共享根提示属于说明而非失败；此后新增的 Warning 都代表某项实际动作失败
+        Dim WarningsBeforeActions = Result.Warnings.Count
 
         ' 1) 备份配置、日志与崩溃证据
         Dim OptionsPath = Path.Combine(GameRoot, "options.txt")
@@ -626,6 +629,8 @@ Public Module ForkHealth
             Catch
             End Try
         End If
+        ' 任何实际动作失败（备份/归档/隔离/恢复/扫描异常）都必须让 success=false，避免自动化误判已修复
+        If Result.Warnings.Count > WarningsBeforeActions Then Result.Success = False
         Return Result
     End Function
 

@@ -114,7 +114,7 @@ End Class
 Public Module ForkDiagnose
 
     Private Const ForkDiagMaxLogBytes As Long = 512 * 1024
-    Private Const ForkDiagMaxRegexLineChars As Integer = 4096
+    Private Const ForkDiagMaxEvidenceSanitizeChars As Integer = 4096
 
     Private NotInheritable Class ForkDiagRule
         Public Property Pattern As Regex
@@ -173,7 +173,7 @@ Public Module ForkDiagnose
                 Count += 1
                 Return M.Groups(1).Value & "<已脱敏>"
             End Function)
-            Result = Regex.Replace(Result, "(?i)(--(?:access[_-]?token|session[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|client[_-]?token|password|passwd|token|secret|api[_-]?key|session)(?:=|\s+))(?!<已脱敏>)(?:""[^""]*""|'[^']*'|\S+)", Function(M)
+            Result = Regex.Replace(Result, "(?i)(--(?:access[_-]?token|session[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|client[_-]?token|password|passwd|token|secret|api[_-]?key|session|username|user|account|player)(?:=|\s+))(?!<已脱敏>)(?:""[^""]*""|'[^']*'|\S+)", Function(M)
                 Count += 1
                 Return M.Groups(1).Value & "<已脱敏>"
             End Function)
@@ -189,14 +189,24 @@ Public Module ForkDiagnose
                 Count += 1
                 Return M.Groups(1).Value & " <已脱敏>"
             End Function)
-            Result = Regex.Replace(Result, "(?i)([""']?)(access[_-]?token|session[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|client[_-]?token|token|password|passwd|pwd|secret|client[_-]?secret|api[_-]?key|authorization|cookie|set-cookie|sessionid|session|sessdata|bili_jct|csrf|dedeuserid(?:__ckmd5)?|uuid)([""']?\s*[:=]\s*)(""(?:[^""\\]|\\.)*""|'(?:[^'\\]|\\.)*'|[^\s,;，；}\]]+)", Function(M)
+            Result = Regex.Replace(Result, "(?i)([""']?)(access[_-]?token|session[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|client[_-]?token|token|password|passwd|pwd|secret|client[_-]?secret|api[_-]?key|authorization|cookie|set-cookie|sessionid|session|sessdata|bili_jct|csrf|dedeuserid(?:__ckmd5)?|uuid|username|user|account|playername|player)([""']?\s*[:=]\s*)(""(?:[^""\\]|\\.)*""|'(?:[^'\\]|\\.)*'|[^\s,;，；}\]]+)", Function(M)
                 Dim ValueText = M.Groups(4).Value.Trim().Trim(ChrW(34)).Trim("'"c)
                 If ValueText.StartsWith("<已脱敏>", StringComparison.Ordinal) Then Return M.Value
                 Count += 1
                 Return M.Groups(1).Value & M.Groups(2).Value & M.Groups(3).Value & "<已脱敏>"
             End Function)
+            ' 1b) 常见的无键名裸令牌（JWT / GitHub 令牌）
+            Result = Regex.Replace(Result, "\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}", Function(M)
+                Count += 1
+                Return "<令牌>"
+            End Function)
+            Result = Regex.Replace(Result, "\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})", Function(M)
+                Count += 1
+                Return "<令牌>"
+            End Function)
             ' 2) 邮箱
-            Result = Regex.Replace(Result, "[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", Function(M)
+            ' 使用有界量词与负向后顾，避免在无 @ 的超长字符串上发生 O(n²) 回溯
+            Result = Regex.Replace(Result, "(?<![A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9.\-]{1,253}\.[A-Za-z]{2,24}", Function(M)
                 Count += 1
                 Return "<邮箱>"
             End Function)
@@ -415,12 +425,13 @@ Public Module ForkDiagnose
                     Dim MatchCount As Integer = 0
                     Dim EvidenceLine = ""
                     For Each Line In CombinedLines
-                        Dim ScanLine = If(Line.Length > ForkDiagMaxRegexLineChars, Line.Substring(0, ForkDiagMaxRegexLineChars), Line)
-                        Dim Matches = Rule.Pattern.Matches(ScanLine)
+                        Dim Matches = Rule.Pattern.Matches(Line)
                         If Matches.Count = 0 Then Continue For
                         MatchCount += Matches.Count
                         If EvidenceLine.Length = 0 Then
-                            EvidenceLine = ForkDiagTruncate(ForkDiagSanitize(Line, TotalRedactions), 260)
+                            ' 证据最终只截取 260 字符；先截取有界前缀再脱敏，避免超长单行触发脱敏正则的性能放大
+                            Dim BoundedLine = If(Line.Length > ForkDiagMaxEvidenceSanitizeChars, Line.Substring(0, ForkDiagMaxEvidenceSanitizeChars), Line)
+                            EvidenceLine = ForkDiagTruncate(ForkDiagSanitize(BoundedLine, TotalRedactions), 260)
                         End If
                     Next
                     If MatchCount = 0 Then Continue For
