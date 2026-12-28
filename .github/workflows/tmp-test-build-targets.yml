@@ -1,0 +1,46 @@
+name: tmp-test-build-targets
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/tmp-test-build-targets.yml'
+permissions:
+  actions: write
+  contents: read
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Test debug-only and release-only builds sequentially
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ ! -f .github/workflows/tmp-test-build-targets.yml ]; then echo 'trigger file removed; skip'; exit 0; fi
+          dispatch_and_wait() {
+            local target=$1
+            local before id status
+            before=$(gh run list --repo "$REPO" --workflow build.yml --limit 1 --json databaseId --jq '.[0].databaseId // 0')
+            gh workflow run build.yml --repo "$REPO" --ref main -f "build_target=$target"
+            id=""
+            for i in $(seq 1 30); do
+              id=$(gh run list --repo "$REPO" --workflow build.yml --limit 1 --json databaseId --jq '.[0].databaseId // 0')
+              if [ "$id" != "$before" ]; then break; fi
+              sleep 3
+            done
+            if [ -z "$id" ] || [ "$id" = "$before" ]; then echo "no new run for $target"; exit 1; fi
+            echo "dispatched $target run $id"
+            status=''
+            for i in $(seq 1 90); do
+              status=$(gh run view "$id" --repo "$REPO" --json status,conclusion --jq '.status + ":" + (.conclusion // "")')
+              echo "  $id -> $status"
+              case "$status" in completed:*) break ;; esac
+              sleep 10
+            done
+            case "$status" in completed:success) echo "run $id ok" ;; *) echo "run $id failed: $status"; gh run view "$id" --repo "$REPO" --log-failed | tail -80 || true; exit 1 ;; esac
+          }
+          # 注意：checkout 后临时 workflow 文件一定存在；但删除提交也会触发本工作流
+          if [ ! -d .github ]; then echo skip; exit 0; fi
+          dispatch_and_wait debug
+          dispatch_and_wait release
