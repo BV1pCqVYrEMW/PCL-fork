@@ -304,17 +304,23 @@ Friend Module ModSecret
                 End If
 
                 Dim ReleaseUrl As String = If(UpdateJson("zipUrl")?.ToString, "").Trim()
-                If Not ReleaseUrl.StartsWithF("https://", True) AndAlso Not ReleaseUrl.StartsWithF("http://", True) Then
-                    ReleaseUrl = UpdateReleasePageUrl
-                End If
                 Dim UpdateChannel As String = ForkUpdateChannelOrDefault(If(UpdateJson("channel")?.ToString, ""))
                 Dim ShaNode = TryCast(UpdateJson("sha256"), JObject)
                 Dim ReleaseSha256 As String = If(ShaNode?("release")?.ToString, "").Trim()
                 Dim DebugSha256 As String = If(ShaNode?("debug")?.ToString, "").Trim()
                 Dim ManifestChecks = ForkValidateUpdateManifest(VersionBaseName, If(UpdateJson("version")?.ToString, ""), RemoteVersionCode, ReleaseUrl, UpdateChannel, ReleaseSha256, DebugSha256)
+                Dim ManifestErrors As New List(Of String)
                 For Each CheckItem In ManifestChecks
-                    If CheckItem.Level = "error" Then Logger.Warn("检查更新：更新清单校验失败：" & CheckItem.Message)
+                    If CheckItem.Level = "error" Then
+                        ManifestErrors.Add(CheckItem.Message)
+                        Logger.Warn("检查更新：更新清单校验失败：" & CheckItem.Message)
+                    End If
                 Next
+                If ManifestErrors.Count > 0 Then
+                    Dim FailureText = "更新清单校验失败，已停止提示更新：" & vbCrLf & String.Join(vbCrLf, ManifestErrors.Select(Function(M) "· " & M))
+                    RunInUi(Sub() MyMsgBox(FailureText, "检查更新", "确定", IsWarn:=True))
+                    Return
+                End If
                 Logger.Info($"检查更新：清单校验完成，通道 {UpdateChannel}，Release SHA256={ReleaseSha256}，Debug SHA256={DebugSha256}")
                 Dim ChangelogUrl As String = If(UpdateJson("changelog")?.ToString, "").Trim()
                 Dim ChangelogText As String = ""

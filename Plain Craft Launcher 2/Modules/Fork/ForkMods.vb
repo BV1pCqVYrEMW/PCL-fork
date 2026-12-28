@@ -77,6 +77,7 @@ Public Module ForkMods
 
     Private ReadOnly ForkModsPlatformIds As String() = {"minecraft", "fabricloader", "fabric-loader", "quilt_loader", "quilt-loader", "forge", "neoforge", "java"}
     Private Const ForkModsPlatformKind As String = "platform"
+    Private Const ForkModsMaxMetaBytes As Long = 4L * 1024 * 1024
 
     Private Function ForkModsIsPlatform(ModId As String) As Boolean
         If String.IsNullOrWhiteSpace(ModId) Then Return True
@@ -87,9 +88,22 @@ Public Module ForkMods
         Try
             Dim Entry = Archive.Entries.FirstOrDefault(Function(Item) String.Equals(Item.FullName.Replace("\", "/"), EntryName, StringComparison.OrdinalIgnoreCase))
             If Entry Is Nothing Then Return Nothing
+            If Entry.Length <= 0 OrElse Entry.Length > ForkModsMaxMetaBytes Then Return Nothing
             Using Stream = Entry.Open()
-                Using Reader As New StreamReader(Stream, Encoding.UTF8, True)
-                    Return Reader.ReadToEnd()
+                Using Buffer As New MemoryStream()
+                    Dim Chunk(8191) As Byte
+                    Dim Total As Long = 0
+                    While True
+                        Dim ReadCount = Stream.Read(Chunk, 0, Chunk.Length)
+                        If ReadCount <= 0 Then Exit While
+                        Total += ReadCount
+                        If Total > ForkModsMaxMetaBytes Then Return Nothing
+                        Buffer.Write(Chunk, 0, ReadCount)
+                    End While
+                    Buffer.Position = 0
+                    Using Reader As New StreamReader(Buffer, Encoding.UTF8, True)
+                        Return Reader.ReadToEnd()
+                    End Using
                 End Using
             End Using
         Catch

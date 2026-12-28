@@ -1206,7 +1206,7 @@ Retry:
                     Try
                         If Check IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(Check.Hash) Then
                             Dim FirstSourceUrl = If(Sources IsNot Nothing AndAlso Sources.Count > 0, Sources(0).Url, "")
-                            ForkDownloadCacheStore(ForkDownloadSharedCacheRoot(PathTemp), LocalPath, Check.Hash, FirstSourceUrl)
+                            ForkDownloadCacheStore(ForkDownloadSharedCacheRoot(), LocalPath, Check.Hash, FirstSourceUrl)
                         End If
                     Catch ex As Exception
                         Logger.Trace(Function() $"写入共享下载缓存失败：{ex.Message}")
@@ -1507,7 +1507,7 @@ FinishExCatch:
             Try
                 If File.Check IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(File.Check.Hash) Then
                     Dim FirstUrl = If(File.Sources IsNot Nothing AndAlso File.Sources.Count > 0, File.Sources(0).Url, "")
-                    Dim CachedBlob = ForkDownloadCacheTryGet(ForkDownloadSharedCacheRoot(PathTemp), File.Check.Hash, FirstUrl)
+                    Dim CachedBlob = ForkDownloadCacheTryGet(ForkDownloadSharedCacheRoot(), File.Check.Hash, FirstUrl)
                     If CachedBlob IsNot Nothing AndAlso File.Check.Check(CachedBlob) Is Nothing Then Return CachedBlob
                 End If
             Catch ex As Exception

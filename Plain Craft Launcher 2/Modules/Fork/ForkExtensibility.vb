@@ -50,6 +50,20 @@ Public Module ForkExtensibility
     Private ReadOnly ForkExtHookRegex As New Regex("^[a-z0-9][a-z0-9._-]{0,40}$", RegexOptions.Compiled)
     Private ReadOnly ForkExtVarRegex As New Regex("\{\{\s*([A-Za-z0-9_.\-]+)\s*\}\}", RegexOptions.Compiled)
     Private ReadOnly ForkExtCondRegex As New Regex("^\s*([A-Za-z0-9_.\-]+)\s*(==|!=|>=|<=|>|<)\s*(.+?)\s*$", RegexOptions.Compiled)
+    Private ReadOnly ForkExtReservedNames As String() = {"CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"}
+
+    Private Function ForkExtValidateThemeName(Name As String) As String
+        Dim CleanName = If(Name, "").Trim()
+        If CleanName.Length = 0 OrElse CleanName.Length > 40 Then Return "主题包名称长度必须为 1~40"
+        If CleanName = "." OrElse CleanName = ".." Then Return "主题包名称非法"
+        If CleanName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 Then Return "主题包名称包含非法字符"
+        If CleanName.EndsWith(".", StringComparison.Ordinal) OrElse CleanName.EndsWith(" ", StringComparison.Ordinal) Then Return "主题包名称不能以点或空格结尾"
+        Dim BaseName = CleanName.Split("."c)(0).Trim().ToUpperInvariant()
+        If ForkExtReservedNames.Contains(BaseName) Then Return "主题包名称不能使用系统保留设备名：" & BaseName
+        Return ""
+    End Function
 
     ''' <summary>扩展根目录：默认本地应用数据下的 PCL\Fork。</summary>
     Public Function ForkExtRoot(Optional Root As String = Nothing) As String
@@ -86,7 +100,14 @@ Public Module ForkExtensibility
     Private Function ForkExtParseThemePack(FilePath As String) As ForkThemePack
         Dim Pack As New ForkThemePack With {.FilePath = FilePath, .Name = Path.GetFileNameWithoutExtension(FilePath)}
         Try
-            Dim Obj = TryCast(JToken.Parse(File.ReadAllText(FilePath, Encoding.UTF8)), JObject)
+            Dim ReadError As String = ""
+            Dim Text = ForkReadTextFileBounded(FilePath, 1L * 1024 * 1024, ReadError)
+            If Text Is Nothing Then
+                Pack.Errors.Add(ReadError)
+                Pack.Valid = False
+                Return Pack
+            End If
+            Dim Obj = TryCast(JToken.Parse(Text), JObject)
             If Obj Is Nothing Then
                 Pack.Errors.Add("主题包不是 JSON 对象")
                 Pack.Valid = False
@@ -107,7 +128,8 @@ Public Module ForkExtensibility
             If Pack.LightAdjust < -30 OrElse Pack.LightAdjust > 30 Then Pack.Errors.Add("lightAdjust 必须在 -30~30 之间")
             If Pack.TopbarDelta < -60 OrElse Pack.TopbarDelta > 60 Then Pack.Errors.Add("topbarDelta 必须在 -60~60 之间")
             If String.IsNullOrWhiteSpace(Pack.Name) Then Pack.Errors.Add("缺少主题包名称")
-            If Pack.Name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 Then Pack.Errors.Add("主题包名称包含非法字符")
+            Dim NameError = ForkExtValidateThemeName(Pack.Name)
+            If NameError.Length > 0 Then Pack.Errors.Add(NameError)
         Catch ex As Exception
             Pack.Errors.Add("解析主题包失败：" & ex.Message)
         End Try
@@ -134,8 +156,8 @@ Public Module ForkExtensibility
                                         Optional LightAdjust As Integer = 0, Optional TopbarDelta As Integer = 0,
                                         Optional Description As String = "", Optional Author As String = "") As String
         Dim CleanName = If(Name, "").Trim()
-        If CleanName.Length = 0 OrElse CleanName.Length > 40 Then Throw New ArgumentException("主题包名称长度必须为 1~40")
-        If CleanName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 Then Throw New ArgumentException("主题包名称包含非法字符")
+        Dim NameError = ForkExtValidateThemeName(CleanName)
+        If NameError.Length > 0 Then Throw New ArgumentException(NameError)
         If Hue < 0 OrElse Hue > 360 Then Throw New ArgumentException("hue 必须在 0~360 之间")
         If Sat < 0 OrElse Sat > 100 Then Throw New ArgumentException("sat 必须在 0~100 之间")
         If LightAdjust < -30 OrElse LightAdjust > 30 Then Throw New ArgumentException("lightAdjust 必须在 -30~30 之间")
@@ -160,7 +182,10 @@ Public Module ForkExtensibility
         Try
             Dim ActivePath = Path.Combine(ForkExtThemesDir(Root), "active.txt")
             If Not File.Exists(ActivePath) Then Return ""
-            Return File.ReadAllText(ActivePath, Encoding.UTF8).Trim()
+            Dim ReadError As String = ""
+            Dim ActiveText = ForkReadTextFileBounded(ActivePath, 64L * 1024, ReadError)
+            If ActiveText Is Nothing Then Return ""
+            Return ActiveText.Trim()
         Catch
             Return ""
         End Try
@@ -217,7 +242,10 @@ Public Module ForkExtensibility
                     Continue For
                 End If
                 Try
-                    Dim Obj = TryCast(JToken.Parse(File.ReadAllText(Info.ManifestPath, Encoding.UTF8)), JObject)
+                    Dim ReadError As String = ""
+                    Dim ManifestText = ForkReadTextFileBounded(Info.ManifestPath, 1L * 1024 * 1024, ReadError)
+                    If ManifestText Is Nothing Then Throw New Exception(ReadError)
+                    Dim Obj = TryCast(JToken.Parse(ManifestText), JObject)
                     If Obj Is Nothing Then
                         Info.Id = Path.GetFileName(SubDir)
                         Info.Name = Info.Id
@@ -285,7 +313,10 @@ Public Module ForkExtensibility
         Dim Item = ForkExtensionsList(Root).FirstOrDefault(Function(E) String.Equals(E.Id, Id, StringComparison.OrdinalIgnoreCase))
         If Item Is Nothing OrElse Not File.Exists(Item.ManifestPath) Then Return False
         Try
-            Dim Obj = TryCast(JToken.Parse(File.ReadAllText(Item.ManifestPath, Encoding.UTF8)), JObject)
+            Dim ReadError As String = ""
+            Dim ManifestText = ForkReadTextFileBounded(Item.ManifestPath, 1L * 1024 * 1024, ReadError)
+            If ManifestText Is Nothing Then Return False
+            Dim Obj = TryCast(JToken.Parse(ManifestText), JObject)
             If Obj Is Nothing Then Return False
             Obj("enabled") = Enabled
             File.WriteAllText(Item.ManifestPath, Obj.ToString(Formatting.Indented), New UTF8Encoding(False))
@@ -305,7 +336,10 @@ Public Module ForkExtensibility
         For Each Ext In ForkExtensionsList(Root).Where(Function(E) E.Valid AndAlso E.Enabled AndAlso E.Hooks.Contains(CleanHook))
             Matched += 1
             Try
-                Dim Obj = TryCast(JToken.Parse(File.ReadAllText(Ext.ManifestPath, Encoding.UTF8)), JObject)
+                Dim ReadError As String = ""
+                Dim ManifestText = ForkReadTextFileBounded(Ext.ManifestPath, 1L * 1024 * 1024, ReadError)
+                If ManifestText Is Nothing Then Throw New Exception(ReadError)
+                Dim Obj = TryCast(JToken.Parse(ManifestText), JObject)
                 Dim WorkflowsArray = TryCast(Obj?("workflows"), JArray)
                 If WorkflowsArray Is Nothing Then Continue For
                 For Each WfToken In WorkflowsArray
@@ -426,7 +460,7 @@ Public Module ForkExtensibility
         Dim LeftText = ForkExtTokenScalar(LeftToken)
         Dim Op = Match.Groups(2).Value
         Dim RightText = Match.Groups(3).Value.Trim()
-        If (RightText.StartsWith("""") AndAlso RightText.EndsWith("""")) OrElse (RightText.StartsWith("'") AndAlso RightText.EndsWith("'")) Then
+        If RightText.Length >= 2 AndAlso ((RightText.StartsWith("""") AndAlso RightText.EndsWith("""")) OrElse (RightText.StartsWith("'") AndAlso RightText.EndsWith("'"))) Then
             RightText = RightText.Substring(1, RightText.Length - 2)
         End If
         Dim LeftNumber As Double
@@ -484,61 +518,90 @@ Public Module ForkExtensibility
         Dim ErrorText As String = ""
         For Index = 0 To StepsArray.Count - 1
             Dim StepObj = TryCast(StepsArray(Index), JObject)
-            If StepObj Is Nothing Then
-                ResultObj("success") = False
-                ErrorText = $"步骤 #{Index} 不是 JSON 对象"
-                Exit For
-            End If
-            Dim StepId = If(StepObj("id") IsNot Nothing, StepObj("id").ToString().Trim(), "step" & Index)
-            If StepId.Length = 0 Then StepId = "step" & Index
-            Dim ConditionText = If(StepObj("when") IsNot Nothing, ForkExtSubstitute(StepObj("when").ToString(), Vars), "")
-            Dim CondError As String = ""
-            Dim ShouldRun = ForkExtEvalCondition(ConditionText, Vars, StepsNode, CondError)
-            If CondError.Length > 0 Then
+            Dim StepId As String = "step" & Index
+            Dim ContinueOnError As Boolean = False
+            Try
+                If StepObj Is Nothing Then
+                    ResultObj("success") = False
+                    FailedStep = StepId
+                    ErrorText = $"步骤 #{Index} 不是 JSON 对象"
+                    Exit For
+                End If
+                If StepObj("id") IsNot Nothing Then
+                    Dim RawId = StepObj("id").ToString().Trim()
+                    If RawId.Length > 0 Then StepId = RawId
+                End If
+                If StepObj("continueOnError") IsNot Nothing AndAlso StepObj("continueOnError").Type = JTokenType.Boolean Then
+                    ContinueOnError = StepObj("continueOnError").Value(Of Boolean)()
+                End If
+                Dim ConditionText = If(StepObj("when") IsNot Nothing, ForkExtSubstitute(StepObj("when").ToString(), Vars), "")
+                Dim CondError As String = ""
+                Dim ShouldRun = ForkExtEvalCondition(ConditionText, Vars, StepsNode, CondError)
+                If CondError.Length > 0 Then
+                    ResultObj("success") = False
+                    FailedStep = StepId
+                    ErrorText = CondError
+                    Exit For
+                End If
+                If Not ShouldRun Then
+                    Skipped += 1
+                    Dim SkipNode As New JObject()
+                    SkipNode("ok") = True
+                    SkipNode("skipped") = True
+                    SkipNode("exitCode") = 0
+                    SkipNode("result") = New JObject() From {{"summary", "条件不满足，已跳过"}}
+                    StepsNode(StepId) = SkipNode
+                    Continue For
+                End If
+                Dim Command = If(StepObj("command")?.ToString, "").Trim().ToLowerInvariant()
+                If Command.Length = 0 Then
+                    ResultObj("success") = False
+                    FailedStep = StepId
+                    ErrorText = "步骤缺少 command 字段"
+                    Exit For
+                End If
+                Dim SubstitutedStep = DirectCast(ForkExtSubstituteToken(StepObj, Vars), JObject)
+                Dim StepArgs = ForkCliBuildStepArgs(SubstitutedStep)
+                Dim Outcome As ForkCliOutcome
+                Try
+                    Outcome = ForkCliExecute(Command, StepArgs.ToArray(), AppVersion, AppVersionCode)
+                Catch ex As Exception
+                    Outcome = New ForkCliOutcome With {.Command = Command, .Ok = False, .ExitCode = 3,
+                        .Result = New JObject() From {{"error", "步骤执行异常：" & ex.Message}, {"errorType", ex.GetType().Name}, {"summary", "步骤执行异常：" & ex.Message}}}
+                End Try
+                Dim StepNode As New JObject()
+                StepNode("ok") = Outcome.Ok
+                StepNode("exitCode") = Outcome.ExitCode
+                StepNode("command") = Outcome.Command
+                StepNode("result") = Outcome.Result
+                StepsNode(StepId) = StepNode
+                Vars(StepId) = Outcome.Result
+                Executed += 1
+                If Not Outcome.Ok AndAlso Not ContinueOnError Then
+                    ResultObj("success") = False
+                    FailedStep = StepId
+                    Dim Summary = TryCast(Outcome.Result, JObject)?("summary")?.ToString()
+                    ErrorText = $"步骤 {StepId}（{Outcome.Command}）失败：{If(String.IsNullOrWhiteSpace(Summary), "退出码 " & Outcome.ExitCode, Summary)}"
+                    Exit For
+                End If
+            Catch ex As Exception
+                Dim ErrorNode As New JObject()
+                ErrorNode("ok") = False
+                ErrorNode("exitCode") = 3
+                ErrorNode("command") = StepId
+                ErrorNode("error") = ex.Message
+                ErrorNode("result") = New JObject() From {{"error", ex.Message}, {"errorType", ex.GetType().Name}, {"summary", "步骤执行异常：" & ex.Message}}
+                StepsNode(StepId) = ErrorNode
+                Executed += 1
+                If ContinueOnError Then
+                    Vars(StepId) = ErrorNode("result")
+                    Continue For
+                End If
                 ResultObj("success") = False
                 FailedStep = StepId
-                ErrorText = CondError
+                ErrorText = $"步骤 {StepId} 执行异常：{ex.Message}"
                 Exit For
-            End If
-            If Not ShouldRun Then
-                Skipped += 1
-                Dim SkipNode As New JObject()
-                SkipNode("ok") = True
-                SkipNode("skipped") = True
-                SkipNode("exitCode") = 0
-                SkipNode("result") = New JObject() From {{"summary", "条件不满足，已跳过"}}
-                StepsNode(StepId) = SkipNode
-                Continue For
-            End If
-            Dim Command = If(StepObj("command")?.ToString, "").Trim().ToLowerInvariant()
-            If Command.Length = 0 Then
-                ResultObj("success") = False
-                FailedStep = StepId
-                ErrorText = "步骤缺少 command 字段"
-                Exit For
-            End If
-            Dim SubstitutedStep = DirectCast(ForkExtSubstituteToken(StepObj, Vars), JObject)
-            Dim StepArgs = ForkCliBuildStepArgs(SubstitutedStep)
-            Dim Outcome = ForkCliExecute(Command, StepArgs.ToArray(), AppVersion, AppVersionCode)
-            Dim StepNode As New JObject()
-            StepNode("ok") = Outcome.Ok
-            StepNode("exitCode") = Outcome.ExitCode
-            StepNode("command") = Outcome.Command
-            StepNode("result") = Outcome.Result
-            StepsNode(StepId) = StepNode
-            Vars(StepId) = Outcome.Result
-            Executed += 1
-            Dim ContinueOnError = False
-            If StepObj("continueOnError") IsNot Nothing AndAlso StepObj("continueOnError").Type = JTokenType.Boolean Then
-                ContinueOnError = StepObj("continueOnError").Value(Of Boolean)()
-            End If
-            If Not Outcome.Ok AndAlso Not ContinueOnError Then
-                ResultObj("success") = False
-                FailedStep = StepId
-                Dim Summary = TryCast(Outcome.Result, JObject)?("summary")?.ToString()
-                ErrorText = $"步骤 {StepId}（{Outcome.Command}）失败：{If(String.IsNullOrWhiteSpace(Summary), "退出码 " & Outcome.ExitCode, Summary)}"
-                Exit For
-            End If
+            End Try
         Next
         ResultObj("success") = ResultObj("success").Value(Of Boolean)() AndAlso ErrorText.Length = 0
         ResultObj("executed") = Executed
@@ -561,7 +624,10 @@ Public Module ForkExtensibility
                 Dim Entry As New JObject()
                 Entry("file") = FilePath
                 Try
-                    Dim Obj = TryCast(JToken.Parse(File.ReadAllText(FilePath, Encoding.UTF8)), JObject)
+                    Dim ReadError As String = ""
+                    Dim WorkflowText = ForkReadTextFileBounded(FilePath, 4L * 1024 * 1024, ReadError)
+                    If WorkflowText Is Nothing Then Throw New Exception(ReadError)
+                    Dim Obj = TryCast(JToken.Parse(WorkflowText), JObject)
                     If Obj Is Nothing Then Throw New Exception("不是 JSON 对象")
                     Entry("name") = If(Obj("name")?.ToString, Path.GetFileNameWithoutExtension(FilePath))
                     Dim Steps = TryCast(Obj("steps"), JArray)

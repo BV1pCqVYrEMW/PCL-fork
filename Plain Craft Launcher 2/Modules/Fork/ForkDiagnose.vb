@@ -114,6 +114,7 @@ End Class
 Public Module ForkDiagnose
 
     Private Const ForkDiagMaxLogBytes As Long = 512 * 1024
+    Private Const ForkDiagMaxRegexLineChars As Integer = 4096
 
     Private NotInheritable Class ForkDiagRule
         Public Property Pattern As Regex
@@ -134,16 +135,16 @@ Public Module ForkDiagnose
         New ForkDiagRule With {.Pattern = New Regex("NoClassDefFoundError|ClassNotFoundException|java\.lang\.LinkageError", RegexOptions.IgnoreCase Or RegexOptions.Compiled),
             .Code = "LOG_MISSING_CLASS", .Severity = "error", .Title = "缺少类或依赖库", .Confidence = 82,
             .Suggestion = "检查是否缺少前置 Mod 或依赖库，确认 Java 版本与 Loader 版本，并尝试重新下载该 Mod。"},
-        New ForkDiagRule With {.Pattern = New Regex("Missing or unsupported mandatory dependencies|Missing dependencies|requires .* which is missing|depends on .* which is missing|Incompatible mod set", RegexOptions.IgnoreCase Or RegexOptions.Compiled),
+        New ForkDiagRule With {.Pattern = New Regex("Missing or unsupported mandatory dependencies|Missing dependencies|requires [^\r\n]{1,200}? which is missing|depends on [^\r\n]{1,200}? which is missing|Incompatible mod set", RegexOptions.IgnoreCase Or RegexOptions.Compiled),
             .Code = "LOG_MISSING_DEPENDENCY", .Severity = "error", .Title = "Mod 缺少前置或版本不兼容", .Confidence = 90,
             .Suggestion = "使用「Mod 依赖预检」查看缺失依赖与版本范围，补齐对应前置 Mod 或调整版本。"},
         New ForkDiagRule With {.Pattern = New Regex("DuplicateModsFoundException|Duplicate mods|duplicat(e|ed) mod", RegexOptions.IgnoreCase Or RegexOptions.Compiled),
             .Code = "LOG_DUPLICATE_MOD", .Severity = "error", .Title = "存在重复安装的 Mod", .Confidence = 94,
             .Suggestion = "删除 mods 目录中重复 ID 的旧版本文件，只保留一个版本。"},
-        New ForkDiagRule With {.Pattern = New Regex("Mixin apply failed|MixinTransformerError|MixinApplyError|mixin.*failed", RegexOptions.IgnoreCase Or RegexOptions.Compiled),
+        New ForkDiagRule With {.Pattern = New Regex("Mixin apply failed|MixinTransformerError|MixinApplyError|mixin[^\r\n]{0,100}?failed", RegexOptions.IgnoreCase Or RegexOptions.Compiled),
             .Code = "LOG_MIXIN", .Severity = "error", .Title = "Mixin 注入失败（Mod 冲突或版本不适配）", .Confidence = 84,
             .Suggestion = "更新或移除近期新增的 Mod，确认所有 Mod 均适配当前游戏版本与 Loader；可先用二分法定位冲突 Mod。"},
-        New ForkDiagRule With {.Pattern = New Regex("GLFW error|OpenGL.*(error|not supported)|Pixel format not accelerated|WGL:.*failed", RegexOptions.IgnoreCase Or RegexOptions.Compiled),
+        New ForkDiagRule With {.Pattern = New Regex("GLFW error|OpenGL[^\r\n]{0,100}?(?:error|not supported)|Pixel format not accelerated|WGL:[^\r\n]{0,100}?failed", RegexOptions.IgnoreCase Or RegexOptions.Compiled),
             .Code = "LOG_GRAPHICS", .Severity = "warn", .Title = "图形驱动或 OpenGL 异常", .Confidence = 78,
             .Suggestion = "更新显卡驱动，确认未强制使用核显；远程桌面/虚拟机环境可尝试软件渲染或更换启动参数。"},
         New ForkDiagRule With {.Pattern = New Regex("UnknownHostException|ConnectException|Connection timed out|SocketTimeoutException|Failed to download|Failed to connect|Could not connect to", RegexOptions.IgnoreCase Or RegexOptions.Compiled),
@@ -166,19 +167,33 @@ Public Module ForkDiagnose
         End If
         Dim Result = Text
         Try
-            ' 1) 令牌与凭据（Bearer 先处理，避免 Authorization: Bearer xxx 只吃掉 Bearer）
-            Result = Regex.Replace(Result, "(?i)Bearer\s+[A-Za-z0-9._\-]+", Function(M)
+            ' 1) 凭据与令牌：先处理整行 Cookie / Authorization 头，再处理键值、命令行参数与认证方案
+            Result = Regex.Replace(Result, "(?im)^([ \t]*(?:set-cookie|cookie|proxy-authorization|authorization)[ \t]*:[ \t]*)(.+)$", Function(M)
+                If M.Groups(2).Value.Trim().StartsWith("<已脱敏>", StringComparison.Ordinal) Then Return M.Value
                 Count += 1
-                Return "Bearer <已脱敏>"
+                Return M.Groups(1).Value & "<已脱敏>"
             End Function)
-            Result = Regex.Replace(Result, "(?i)(access[_-]?token|session[_-]?token|refresh[_-]?token|auth[_-]?token|password|passwd|secret|api[_-]?key|authorization|token)\s*[:=]\s*([^\s,;，；]+)", Function(M)
-                If M.Groups(2).Value.StartsWith("<已脱敏>", StringComparison.Ordinal) Then Return M.Value
+            Result = Regex.Replace(Result, "(?i)(--(?:access[_-]?token|session[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|client[_-]?token|password|passwd|token|secret|api[_-]?key|session)(?:=|\s+))(?!<已脱敏>)(?:""[^""]*""|'[^']*'|\S+)", Function(M)
                 Count += 1
-                Return M.Groups(1).Value & "=<已脱敏>"
+                Return M.Groups(1).Value & "<已脱敏>"
             End Function)
-            Result = Regex.Replace(Result, "(?i)--(accessToken|session|uuid|clientToken|refreshToken)\s+(?!<已脱敏>)\S+", Function(M)
+            Result = Regex.Replace(Result, "(?i)(\bauthorization\b[""']?\s*[:=]\s*[""']?)(?:(?:basic|bearer|digest|token)\s+)?(?!<已脱敏>)([^\s,;""'\r\n]+)", Function(M)
                 Count += 1
-                Return "--" & M.Groups(1).Value & " <已脱敏>"
+                Return M.Groups(1).Value & "<已脱敏>"
+            End Function)
+            Result = Regex.Replace(Result, "(?i)(\bcookie\s*[:=]\s*)(?!<已脱敏>)[^\r\n]+", Function(M)
+                Count += 1
+                Return M.Groups(1).Value & "<已脱敏>"
+            End Function)
+            Result = Regex.Replace(Result, "(?i)\b(bearer)\s+(?!<已脱敏>)[A-Za-z0-9._~+/=\-]{6,}", Function(M)
+                Count += 1
+                Return M.Groups(1).Value & " <已脱敏>"
+            End Function)
+            Result = Regex.Replace(Result, "(?i)([""']?)(access[_-]?token|session[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|client[_-]?token|token|password|passwd|pwd|secret|client[_-]?secret|api[_-]?key|authorization|cookie|set-cookie|sessionid|session|sessdata|bili_jct|csrf|dedeuserid(?:__ckmd5)?|uuid)([""']?\s*[:=]\s*)(""(?:[^""\\]|\\.)*""|'(?:[^'\\]|\\.)*'|[^\s,;，；}\]]+)", Function(M)
+                Dim ValueText = M.Groups(4).Value.Trim().Trim(ChrW(34)).Trim("'"c)
+                If ValueText.StartsWith("<已脱敏>", StringComparison.Ordinal) Then Return M.Value
+                Count += 1
+                Return M.Groups(1).Value & M.Groups(2).Value & M.Groups(3).Value & "<已脱敏>"
             End Function)
             ' 2) 邮箱
             Result = Regex.Replace(Result, "[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", Function(M)
@@ -227,6 +242,20 @@ Public Module ForkDiagnose
                 Next
                 Count += 1
                 Return "<IP>"
+            End Function)
+        ' 7) IPv6（要求完整 8 段或含 :: 压缩形式，避免误伤 12:34:56 时间戳）
+            Result = Regex.Replace(Result, "(?i)(?<![0-9a-f:])\[?[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}(?:%[0-9a-z_.\-]+)?\]?(?![0-9a-f:])", Function(M)
+                Dim TokenText = M.Value.Trim("["c, "]"c)
+                Dim ZoneIndex = TokenText.IndexOf("%"c)
+                If ZoneIndex >= 0 Then TokenText = TokenText.Substring(0, ZoneIndex)
+                If TokenText.IndexOf("::", StringComparison.Ordinal) >= 0 Then
+                    If TokenText.Length < 3 OrElse Not TokenText.Any(Function(C) "0123456789abcdefABCDEF".IndexOf(C) >= 0) Then Return M.Value
+                Else
+                    Dim Segments = TokenText.Split(":"c)
+                    If Segments.Length <> 8 OrElse Segments.Any(Function(S) S.Length = 0) Then Return M.Value
+                End If
+                Count += 1
+                Return "<IPv6>"
             End Function)
         Catch
         End Try
@@ -381,20 +410,24 @@ Public Module ForkDiagnose
             End If
             Dim CombinedLog = LogText & vbLf & CrashText
             If LogText.Length > 0 OrElse CrashText.Length > 0 Then
+                Dim CombinedLines = CombinedLog.Split(New String() {vbCrLf, vbLf, vbCr}, StringSplitOptions.RemoveEmptyEntries)
                 For Each Rule In ForkDiagRules
-                    Dim Matches = Rule.Pattern.Matches(CombinedLog)
-                    If Matches.Count = 0 Then Continue For
+                    Dim MatchCount As Integer = 0
                     Dim EvidenceLine = ""
-                    For Each Line In CombinedLog.Split(New String() {vbCrLf, vbLf, vbCr}, StringSplitOptions.RemoveEmptyEntries)
-                        If Rule.Pattern.IsMatch(Line) Then
+                    For Each Line In CombinedLines
+                        Dim ScanLine = If(Line.Length > ForkDiagMaxRegexLineChars, Line.Substring(0, ForkDiagMaxRegexLineChars), Line)
+                        Dim Matches = Rule.Pattern.Matches(ScanLine)
+                        If Matches.Count = 0 Then Continue For
+                        MatchCount += Matches.Count
+                        If EvidenceLine.Length = 0 Then
                             EvidenceLine = ForkDiagTruncate(ForkDiagSanitize(Line, TotalRedactions), 260)
-                            Exit For
                         End If
                     Next
+                    If MatchCount = 0 Then Continue For
                     Report.LogFindings += 1
                     ForkDiagAdd(Findings, SeenCodes, New ForkDiagnosisFinding With {
                         .Code = Rule.Code, .Severity = Rule.Severity, .Title = Rule.Title,
-                        .Evidence = $"命中 {Matches.Count} 次（{LogSource}&崩溃报告）：{EvidenceLine}",
+                        .Evidence = $"命中 {MatchCount} 次（{LogSource}&崩溃报告）：{EvidenceLine}",
                         .Suggestion = Rule.Suggestion, .Confidence = Rule.Confidence, .Source = "log"
                     })
                 Next
@@ -432,12 +465,21 @@ Public Module ForkDiagnose
             Dim OptionsPath = Path.Combine(If(String.IsNullOrWhiteSpace(ActualGame), TrimmedInstance, ActualGame), "options.txt")
             If File.Exists(OptionsPath) Then
                 Try
-                    Dim OptionsText = File.ReadAllText(OptionsPath, Encoding.UTF8)
-                    If OptionsText.IndexOf(vbNullChar) >= 0 Then
+                    Dim OptionsSize = New FileInfo(OptionsPath).Length
+                    If OptionsSize <= 4L * 1024 * 1024 Then
+                        Dim OptionsText = File.ReadAllText(OptionsPath, Encoding.UTF8)
+                        If OptionsText.IndexOf(vbNullChar) >= 0 Then
+                            ForkDiagAdd(Findings, SeenCodes, New ForkDiagnosisFinding With {
+                                .Code = "OPTIONS_BINARY", .Severity = "warn", .Title = "options.txt 含异常控制字符",
+                                .Evidence = "检测到 NUL 字符，配置可能损坏", .Suggestion = "执行智能急救可从 options.txt.bak 恢复；或删除后让游戏重新生成。",
+                                .Confidence = 80, .Source = "config"
+                            })
+                        End If
+                    Else
                         ForkDiagAdd(Findings, SeenCodes, New ForkDiagnosisFinding With {
-                            .Code = "OPTIONS_BINARY", .Severity = "warn", .Title = "options.txt 含异常控制字符",
-                            .Evidence = "检测到 NUL 字符，配置可能损坏", .Suggestion = "执行智能急救可从 options.txt.bak 恢复；或删除后让游戏重新生成。",
-                            .Confidence = 80, .Source = "config"
+                            .Code = "OPTIONS_TOO_LARGE", .Severity = "warn", .Title = "options.txt 体积异常",
+                            .Evidence = $"文件大小 {OptionsSize} 字节，已跳过内容检查", .Suggestion = "确认 options.txt 是否被异常写入；可从备份恢复或删除后让游戏重新生成。",
+                            .Confidence = 70, .Source = "config"
                         })
                     End If
                 Catch

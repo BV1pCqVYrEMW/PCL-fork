@@ -49,7 +49,7 @@ Public Module ForkManifest
 
     Public Const ForkManifestFormat As String = "pcl-fork-instance-manifest"
     Public Const ForkManifestFormatVersion As Integer = 1
-    Private Const MaxManifestFileBytes As Long = 64L * 1024 * 1024
+    Private Const MaxManifestMetadataBytes As Long = 4L * 1024 * 1024
 
     Private Function ForkManifestTrim(DirectoryPath As String) As String
         If String.IsNullOrWhiteSpace(DirectoryPath) Then Return ""
@@ -110,7 +110,7 @@ Public Module ForkManifest
         Catch
         End Try
         Entry("size") = Size
-        Dim Hash = If(Size >= 0 AndAlso Size <= MaxManifestFileBytes, ForkComputeSha256(FilePath), "")
+        Dim Hash = If(Size >= 0, ForkComputeSha256(FilePath), "")
         Entry("sha256") = Hash
         If Not String.IsNullOrWhiteSpace(Role) Then Entry("role") = Role
         Return Entry
@@ -121,6 +121,7 @@ Public Module ForkManifest
         Dim JsonPath = Path.Combine(VersionDirectory, Name & ".json")
         If Not File.Exists(JsonPath) Then Return ""
         Try
+            If New FileInfo(JsonPath).Length > MaxManifestMetadataBytes Then Return Name
             Dim Text = File.ReadAllText(JsonPath, Encoding.UTF8)
             Dim IdMatch = Regex.Match(Text, """id""\s*:\s*""([^""]*)""")
             Dim InheritMatch = Regex.Match(Text, """inheritsFrom""\s*:\s*""([^""]*)""")
@@ -229,7 +230,10 @@ Public Module ForkManifest
         Else
             For Each EntryToken In VersionArray
                 Dim Entry = TryCast(EntryToken, JObject)
-                If Entry Is Nothing Then Continue For
+                If Entry Is Nothing Then
+                    Result.Errors.Add("versionFiles 中存在非对象条目")
+                    Continue For
+                End If
                 Dim Relative = If(Entry("path")?.ToString, "")
                 Result.TotalExpected += 1
                 Dim FullPath As String = ""
@@ -241,8 +245,21 @@ Public Module ForkManifest
                     Result.Missing.Add(Relative)
                     Continue For
                 End If
+                Dim ExpectedSize As Long = -1
+                If Not Long.TryParse(If(Entry("size")?.ToString, ""), ExpectedSize) OrElse ExpectedSize < 0 Then
+                    Result.Errors.Add("版本文件清单缺少有效 size 字段：" & Relative)
+                    Continue For
+                End If
+                If New FileInfo(FullPath).Length <> ExpectedSize Then
+                    Result.Modified.Add(Relative)
+                    Continue For
+                End If
                 Dim ExpectedHash = ForkNormalizeSha256(If(Entry("sha256")?.ToString, ""))
-                If ExpectedHash.Length = 64 AndAlso Not ForkVerifyFileSha256(FullPath, ExpectedHash) Then Result.Modified.Add(Relative)
+                If ExpectedHash.Length <> 64 Then
+                    Result.Errors.Add("版本文件清单缺少有效 sha256 字段：" & Relative)
+                    Continue For
+                End If
+                If Not ForkVerifyFileSha256(FullPath, ExpectedHash) Then Result.Modified.Add(Relative)
             Next
         End If
 
@@ -252,10 +269,16 @@ Public Module ForkManifest
         Else
             For Each EntryToken In GameArray
                 Dim Entry = TryCast(EntryToken, JObject)
-                If Entry Is Nothing Then Continue For
+                If Entry Is Nothing Then
+                    Result.Errors.Add("gameFiles 中存在非对象条目")
+                    Continue For
+                End If
                 Dim Relative = If(Entry("path")?.ToString, "").Replace("\", "/")
                 Result.TotalExpected += 1
-                ExpectedGame.Add(Relative)
+                If Not ExpectedGame.Add(Relative) Then
+                    Result.Errors.Add("游戏文件清单包含重复路径：" & Relative)
+                    Continue For
+                End If
                 Dim FullPath As String = ""
                 If Not ForkManifestSafeResolve(GameRoot, Relative, FullPath) Then
                     Result.Errors.Add("非法游戏文件路径：" & Relative)
@@ -265,8 +288,21 @@ Public Module ForkManifest
                     Result.Missing.Add(Relative)
                     Continue For
                 End If
+                Dim ExpectedSize As Long = -1
+                If Not Long.TryParse(If(Entry("size")?.ToString, ""), ExpectedSize) OrElse ExpectedSize < 0 Then
+                    Result.Errors.Add("游戏文件清单缺少有效 size 字段：" & Relative)
+                    Continue For
+                End If
+                If New FileInfo(FullPath).Length <> ExpectedSize Then
+                    Result.Modified.Add(Relative)
+                    Continue For
+                End If
                 Dim ExpectedHash = ForkNormalizeSha256(If(Entry("sha256")?.ToString, ""))
-                If ExpectedHash.Length = 64 AndAlso Not ForkVerifyFileSha256(FullPath, ExpectedHash) Then Result.Modified.Add(Relative)
+                If ExpectedHash.Length <> 64 Then
+                    Result.Errors.Add("游戏文件清单缺少有效 sha256 字段：" & Relative)
+                    Continue For
+                End If
+                If Not ForkVerifyFileSha256(FullPath, ExpectedHash) Then Result.Modified.Add(Relative)
             Next
         End If
 

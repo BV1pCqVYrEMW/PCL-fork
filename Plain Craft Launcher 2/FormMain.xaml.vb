@@ -12,7 +12,7 @@ Public Class FormMain
         '统计更新日志条目
         If BuildType = BuildTypes.Release Then
             If LastVersion < 430 Then 'Release 3.00.1.0
-                FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "新增：可信更新链，校验更新清单与文件 SHA256"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "新增：更新清单校验，检查更新时校验版本信息、HTTPS 链接与 SHA256 格式"))
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "新增：实例健康检查与崩溃急救，支持智能修复与安全模式"))
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "新增：可复现实例清单，可导出并校验 Mod/配置/设置 SHA256"))
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "新增：Mod 依赖图与冲突预检，检查缺失依赖、重复 ID、冲突与循环依赖"))
@@ -155,7 +155,7 @@ Public Class FormMain
             '2：BUG* IMP-
             '1：BUG-
             If LastVersion < 431 Then 'Snapshot 3.00.1.0
-                FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "新增：可信更新链，校验更新清单与文件 SHA256"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "新增：更新清单校验，检查更新时校验版本信息、HTTPS 链接与 SHA256 格式"))
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "新增：实例健康检查与崩溃急救，支持智能修复与安全模式"))
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "新增：可复现实例清单，可导出并校验 Mod/配置/设置 SHA256"))
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "新增：Mod 依赖图与冲突预检，检查缺失依赖、重复 ID、冲突与循环依赖"))

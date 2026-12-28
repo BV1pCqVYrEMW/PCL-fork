@@ -55,6 +55,7 @@ Public Module ForkDownload
 
     Private ReadOnly ForkDownloadHashChars As String = "0123456789abcdef"
     Private ReadOnly ForkDownloadSync As New Object()
+    Private Const ForkDownloadMaxCacheBytes As Long = 2L * 1024 * 1024 * 1024
 
     ''' <summary>获取 PCL 共享缓存目录。BaseCacheDirectory 为空时使用本地应用数据目录。</summary>
     Public Function ForkDownloadSharedCacheRoot(Optional BaseCacheDirectory As String = Nothing) As String
@@ -138,6 +139,28 @@ Public Module ForkDownload
         Return Path.Combine(CacheRoot, "index", ForkDownloadSha256Text(Key) & ".txt")
     End Function
 
+    ''' <summary>按最近使用时间淘汰共享缓存，确保 Blob 总大小不超过上限。</summary>
+    Private Sub ForkDownloadCacheTrim(Root As String, ProtectPath As String)
+        Try
+            Dim BlobDir = Path.Combine(Root, "blobs")
+            If Not Directory.Exists(BlobDir) Then Return
+            Dim Files = New DirectoryInfo(BlobDir).GetFiles("*.bin")
+            Dim Total As Long = Files.Sum(Function(F) F.Length)
+            If Total <= ForkDownloadMaxCacheBytes Then Return
+            For Each Item In Files.OrderBy(Function(F) F.LastWriteTimeUtc)
+                If Total <= ForkDownloadMaxCacheBytes Then Exit For
+                If Not String.IsNullOrWhiteSpace(ProtectPath) AndAlso String.Equals(Item.FullName, ProtectPath, StringComparison.OrdinalIgnoreCase) Then Continue For
+                Try
+                    Dim Length = Item.Length
+                    Item.Delete()
+                    Total -= Length
+                Catch
+                End Try
+            Next
+        Catch
+        End Try
+    End Sub
+
     ''' <summary>清理共享缓存中的全部 Blob 与索引，返回释放的字节数。</summary>
     Public Function ForkDownloadCacheClear(CacheRoot As String) As Long
         Dim Root = If(String.IsNullOrWhiteSpace(CacheRoot), ForkDownloadSharedCacheRoot(), CacheRoot)
@@ -207,6 +230,10 @@ Public Module ForkDownload
             If Expected.Length > 0 Then
                 If Not ForkDownloadHashMatches(BlobPath, Expected) Then Return Nothing
             End If
+            Try
+                File.SetLastWriteTimeUtc(BlobPath, DateTime.UtcNow)
+            Catch
+            End Try
             Return BlobPath
         Catch
             Return Nothing
@@ -258,6 +285,11 @@ Public Module ForkDownload
                         If Not File.Exists(IndexPath) Then Throw
                     End Try
                 Next
+                Try
+                    File.SetLastWriteTimeUtc(BlobPath, DateTime.UtcNow)
+                Catch
+                End Try
+                ForkDownloadCacheTrim(Root, BlobPath)
             End SyncLock
             Return BlobPath
         Catch

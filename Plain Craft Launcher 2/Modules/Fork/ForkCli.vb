@@ -64,9 +64,13 @@ Public Module ForkCli
 
     Public Const ForkCliSchemaVersion As Integer = 1
     Public Const ForkCliToolName As String = "pcl-fork-cli"
+    Private Const ForkCliMaxDepth As Integer = 8
+
+    <ThreadStatic>
+    Private _ForkCliDepth As Integer
 
     Private ReadOnly ForkCliValueOptions As String() = {"--game", "--dest", "--current", "--file", "--out"}
-    Private ReadOnly ForkCliFlagNames As String() = {"--json", "--safe", "--help", "--quiet"}
+    Private ReadOnly ForkCliFlagNames As String() = {"--json", "--safe", "--dry-run", "--help", "--quiet"}
 
     Private Declare Function AttachConsole Lib "kernel32" (dwProcessId As Integer) As Boolean
 
@@ -100,28 +104,48 @@ Public Module ForkCli
     ''' <summary>执行单个 CLI 命令并返回结果对象，不直接输出。</summary>
     Public Function ForkCliExecute(Command As String, args As String(), AppVersion As String, AppVersionCode As Integer) As ForkCliOutcome
         Dim Cmd = If(Command, "").Trim().ToLowerInvariant()
-        Select Case Cmd
-            Case "", "help", "--help", "-h" : Return ForkCliCmdHelp(args)
-            Case "version", "--version" : Return ForkCliCmdVersion(args, AppVersion, AppVersionCode)
-            Case "capabilities" : Return ForkCliCmdCapabilities(args, AppVersion, AppVersionCode)
-            Case "health" : Return ForkCliCmdHealth(args)
-            Case "rescue" : Return ForkCliCmdRescue(args)
-            Case "manifest-export" : Return ForkCliCmdManifestExport(args)
-            Case "manifest-verify" : Return ForkCliCmdManifestVerify(args)
-            Case "mods-check" : Return ForkCliCmdModsCheck(args)
-            Case "update-validate" : Return ForkCliCmdUpdateValidate(args, AppVersion, AppVersionCode)
-            Case "cache-stats" : Return ForkCliCmdCacheStats(args)
-            Case "cache-clear" : Return ForkCliCmdCacheClear(args)
-            Case "theme" : Return ForkCliCmdTheme(args)
-            Case "extensions" : Return ForkCliCmdExtensions(args, AppVersion, AppVersionCode)
-            Case "workflow-run" : Return ForkCliCmdWorkflowRun(args, AppVersion, AppVersionCode)
-            Case "workflow-list" : Return ForkCliCmdWorkflowList(args)
-            Case "diagnose" : Return ForkCliCmdDiagnose(args)
-            Case "diagnose-scan" : Return ForkCliCmdDiagnoseScan(args)
-            Case "batch" : Return ForkCliCmdBatch(args, AppVersion, AppVersionCode)
-            Case Else
-                Return ForkCliUsageError(Cmd, "未知子命令：" & Command & "，使用 --fork-cli help 查看用法")
-        End Select
+        If Cmd <> "help" AndAlso Cmd <> "--help" AndAlso Cmd <> "-h" AndAlso ForkCliWantsHelp(args) Then
+            Return ForkCliCmdHelp(New String() {})
+        End If
+        If _ForkCliDepth >= ForkCliMaxDepth Then
+            Return ForkCliBusinessError(Cmd, $"CLI 嵌套调用层级过深（上限 {ForkCliMaxDepth}），可能存在工作流或批处理循环调用")
+        End If
+        _ForkCliDepth += 1
+        Try
+            Select Case Cmd
+                Case "", "help", "--help", "-h" : Return ForkCliCmdHelp(args)
+                Case "version", "--version" : Return ForkCliCmdVersion(args, AppVersion, AppVersionCode)
+                Case "capabilities" : Return ForkCliCmdCapabilities(args, AppVersion, AppVersionCode)
+                Case "health" : Return ForkCliCmdHealth(args)
+                Case "rescue" : Return ForkCliCmdRescue(args)
+                Case "manifest-export" : Return ForkCliCmdManifestExport(args)
+                Case "manifest-verify" : Return ForkCliCmdManifestVerify(args)
+                Case "mods-check" : Return ForkCliCmdModsCheck(args)
+                Case "update-validate" : Return ForkCliCmdUpdateValidate(args, AppVersion, AppVersionCode)
+                Case "cache-stats" : Return ForkCliCmdCacheStats(args)
+                Case "cache-clear" : Return ForkCliCmdCacheClear(args)
+                Case "theme" : Return ForkCliCmdTheme(args)
+                Case "extensions" : Return ForkCliCmdExtensions(args, AppVersion, AppVersionCode)
+                Case "workflow-run" : Return ForkCliCmdWorkflowRun(args, AppVersion, AppVersionCode)
+                Case "workflow-list" : Return ForkCliCmdWorkflowList(args)
+                Case "diagnose" : Return ForkCliCmdDiagnose(args)
+                Case "diagnose-scan" : Return ForkCliCmdDiagnoseScan(args)
+                Case "batch" : Return ForkCliCmdBatch(args, AppVersion, AppVersionCode)
+                Case Else
+                    Return ForkCliUsageError(Cmd, "未知子命令：" & Command & "，使用 --fork-cli help 查看用法")
+            End Select
+        Finally
+            _ForkCliDepth -= 1
+        End Try
+    End Function
+
+    Private Function ForkCliWantsHelp(args As String()) As Boolean
+        If args Is Nothing Then Return False
+        For Each Item In args
+            If Item = "--" Then Exit For
+            If String.Equals(Item, "--help", StringComparison.OrdinalIgnoreCase) OrElse String.Equals(Item, "-h", StringComparison.OrdinalIgnoreCase) Then Return True
+        Next
+        Return False
     End Function
 
 #Region "命令实现"
@@ -138,7 +162,7 @@ Public Module ForkCli
             "  version                                          输出版本与 CLI 协议信息",
             "  capabilities                                     输出机器可读的能力与命令列表",
             "  health <实例目录> [--game <游戏目录>]            实例健康检查",
-            "  rescue <实例目录> [--game <游戏目录>] [--safe]   实例崩溃急救（--safe 为安全模式）",
+            "  rescue <实例目录> [--game <游戏目录>] [--safe] [--dry-run]  实例崩溃急救（--safe 为安全模式，--dry-run 仅演练）",
             "  manifest-export <实例目录> [--game <目录>] [--dest <文件>]  导出可复现实例清单",
             "  manifest-verify <清单文件> <实例目录> [--game <目录>]       校验实例与清单是否一致",
             "  mods-check <Mod目录或实例目录>                   Mod 依赖图与冲突预检",
@@ -164,7 +188,7 @@ Public Module ForkCli
 
     Private Function ForkCliCmdVersion(args As String(), AppVersion As String, AppVersionCode As Integer) As ForkCliOutcome
         Dim Options = ForkCliParse(args)
-        If ForkCliHasBadArgs(Options) Then Return ForkCliUsageError("version", "version 不接受位置参数或额外选项")
+        If ForkCliHasBadArgs(Options) OrElse Options.Positionals.Count > 0 Then Return ForkCliUsageError("version", "version 不接受位置参数或额外选项")
         Dim Root As New JObject()
         Root("version") = AppVersion
         Root("versionCode") = AppVersionCode
@@ -178,7 +202,7 @@ Public Module ForkCli
 
     Private Function ForkCliCmdCapabilities(args As String(), AppVersion As String, AppVersionCode As Integer) As ForkCliOutcome
         Dim Options = ForkCliParse(args)
-        If ForkCliHasBadArgs(Options) Then Return ForkCliUsageError("capabilities", "capabilities 不接受位置参数或额外选项")
+        If ForkCliHasBadArgs(Options) OrElse Options.Positionals.Count > 0 Then Return ForkCliUsageError("capabilities", "capabilities 不接受位置参数或额外选项")
         Dim Root As New JObject()
         Root("schema") = ForkCliSchemaVersion
         Root("tool") = ForkCliToolName
@@ -202,7 +226,6 @@ Public Module ForkCli
         Dim Options = ForkCliParse(args)
         If ForkCliHasBadArgs(Options, "--game") Then Return ForkCliUsageError("health", "health 仅支持 --game <游戏目录>")
         If Options.Positionals.Count <> 1 Then Return ForkCliUsageError("health", "用法：health <实例目录> [--game <游戏目录>]")
-        If Options.Flag("--help") Then Return ForkCliCmdHelp(args)
         Dim InstanceDir = Options.Positionals(0)
         Dim GameDir = Options.Value("--game")
         If Not Directory.Exists(InstanceDir) Then
@@ -224,16 +247,17 @@ Public Module ForkCli
 
     Private Function ForkCliCmdRescue(args As String()) As ForkCliOutcome
         Dim Options = ForkCliParse(args)
-        If Options.HasUnknownOption("--game") OrElse Options.HasUnknownFlag("--safe") Then Return ForkCliUsageError("rescue", "rescue 仅支持 --game <游戏目录> 与 --safe")
-        If Options.Positionals.Count <> 1 Then Return ForkCliUsageError("rescue", "用法：rescue <实例目录> [--game <游戏目录>] [--safe]")
+        If Options.HasUnknownOption("--game") OrElse Options.HasUnknownFlag("--safe", "--dry-run") Then Return ForkCliUsageError("rescue", "rescue 仅支持 --game <游戏目录>、--safe 与 --dry-run")
+        If Options.Positionals.Count <> 1 Then Return ForkCliUsageError("rescue", "用法：rescue <实例目录> [--game <游戏目录>] [--safe] [--dry-run]")
         Dim InstanceDir = Options.Positionals(0)
         If Not Directory.Exists(InstanceDir) Then
             Return ForkCliBusinessError("rescue", "实例目录不存在：" & InstanceDir)
         End If
-        Dim Result = ForkHealthRescue(InstanceDir, Options.Value("--game"), Options.Flag("--safe"))
+        Dim Result = ForkHealthRescue(InstanceDir, Options.Value("--game"), Options.Flag("--safe"), Options.Flag("--dry-run"))
         Dim Root As New JObject()
         Root("success") = Result.Success
         Root("safeMode") = Result.SafeMode
+        Root("dryRun") = Result.DryRun
         Root("instanceDirectory") = Result.InstanceDirectory
         Root("backupDirectory") = Result.BackupDirectory
         Root("actions") = New JArray(Result.Actions)
@@ -281,7 +305,11 @@ Public Module ForkCli
         If Not Directory.Exists(InstanceDir) Then
             Return ForkCliBusinessError("manifest-verify", "实例目录不存在：" & InstanceDir)
         End If
-        Dim ManifestText = File.ReadAllText(ManifestFile, Encoding.UTF8)
+        Dim ReadError As String = ""
+        Dim ManifestText = ForkReadTextFileBounded(ManifestFile, 16L * 1024 * 1024, ReadError)
+        If ManifestText Is Nothing Then
+            Return ForkCliBusinessError("manifest-verify", ReadError)
+        End If
         Dim GameDir = Options.Value("--game")
         Dim Result = ForkManifestVerify(ManifestText, InstanceDir, GameDir)
         Dim Root As New JObject()
@@ -304,9 +332,10 @@ Public Module ForkCli
         If Not Directory.Exists(Target) Then
             Return ForkCliBusinessError("mods-check", "目录不存在：" & Target)
         End If
-        Dim ModsDir = Target
-        Dim SubMods = Path.Combine(Target, "mods")
-        If Directory.Exists(SubMods) Then ModsDir = SubMods
+        Dim ModsDir = ForkCliResolveModsDirectory(Target)
+        If ModsDir.Length = 0 Then
+            Return ForkCliBusinessError("mods-check", "未找到 mods 目录：" & Target & "（可传入 Mod 目录、实例目录，或包含 mods 的游戏根目录）")
+        End If
         Dim Graph = ForkModsAnalyze(ModsDir)
         Dim Root As New JObject()
         Root("healthy") = Graph.IsHealthy
@@ -360,7 +389,10 @@ Public Module ForkCli
         Dim LatestCode As Integer = 0
         Dim Checks As New List(Of ForkCheckItem)
         Try
-            Dim Parsed = JToken.Parse(File.ReadAllText(ManifestFile, Encoding.UTF8))
+            Dim ReadError As String = ""
+            Dim ManifestText = ForkReadTextFileBounded(ManifestFile, 1L * 1024 * 1024, ReadError)
+            If ManifestText Is Nothing Then Throw New Exception(ReadError)
+            Dim Parsed = JToken.Parse(ManifestText)
             Dim Obj = TryCast(Parsed, JObject)
             If Obj Is Nothing Then Throw New Exception("更新清单不是 JSON 对象")
             LatestVersion = If(Obj("version")?.ToString, "")
@@ -434,12 +466,12 @@ Public Module ForkCli
         Dim Report = ForkDiagnoseInstance(InstanceDir, Options.Value("--game"))
         Dim ExportPath = Options.Value("--export")
         If Not String.IsNullOrWhiteSpace(ExportPath) Then
-            If Not ForkDiagnoseExportJson(Report, ExportPath) Then Return ForkCliBusinessError("diagnose", "无法写出诊断报告：" & ExportPath)
             Report.Findings.Add(New ForkDiagnosisFinding With {
                 .Code = "REPORT_EXPORTED", .Severity = "info", .Title = "已导出脱敏诊断报告",
                 .Evidence = "报告已写入指定文件（仅保存在本机）", .Suggestion = "可直接分享该脱敏 JSON 文件，不会泄露本机路径与账号信息。",
                 .Confidence = 100, .Source = "diagnose"
             })
+            If Not ForkDiagnoseExportJson(Report, ExportPath) Then Return ForkCliBusinessError("diagnose", "无法写出诊断报告：" & ExportPath)
         End If
         Dim Json = Report.ToJson()
         Dim OkAll = Report.Status <> "critical"
@@ -595,7 +627,10 @@ Public Module ForkCli
                 If Not String.IsNullOrWhiteSpace(ContextPath) Then
                     If Not File.Exists(ContextPath) Then Return ForkCliBusinessError("extensions", "上下文文件不存在：" & ContextPath)
                     Try
-                        Dim Parsed = JToken.Parse(File.ReadAllText(ContextPath, Encoding.UTF8))
+                        Dim ContextError As String = ""
+                        Dim ContextText = ForkReadTextFileBounded(ContextPath, 4L * 1024 * 1024, ContextError)
+                        If ContextText Is Nothing Then Return ForkCliBusinessError("extensions", ContextError)
+                        Dim Parsed = JToken.Parse(ContextText)
                         ContextObj = TryCast(Parsed, JObject)
                         If ContextObj Is Nothing Then Return ForkCliBusinessError("extensions", "上下文文件必须是 JSON 对象")
                     Catch ex As Exception
@@ -618,7 +653,10 @@ Public Module ForkCli
         If Not File.Exists(FilePath) Then Return ForkCliBusinessError("workflow-run", "工作流文件不存在：" & FilePath)
         Dim WorkflowObj As JObject
         Try
-            WorkflowObj = TryCast(JToken.Parse(File.ReadAllText(FilePath, Encoding.UTF8)), JObject)
+            Dim WorkflowError As String = ""
+            Dim WorkflowText = ForkReadTextFileBounded(FilePath, 4L * 1024 * 1024, WorkflowError)
+            If WorkflowText Is Nothing Then Return ForkCliBusinessError("workflow-run", WorkflowError)
+            WorkflowObj = TryCast(JToken.Parse(WorkflowText), JObject)
             If WorkflowObj Is Nothing Then Return ForkCliBusinessError("workflow-run", "工作流文件必须是 JSON 对象")
         Catch ex As Exception
             Return ForkCliBusinessError("workflow-run", "解析工作流失败：" & ex.Message)
@@ -628,7 +666,10 @@ Public Module ForkCli
         If Not String.IsNullOrWhiteSpace(ContextPath) Then
             If Not File.Exists(ContextPath) Then Return ForkCliBusinessError("workflow-run", "上下文文件不存在：" & ContextPath)
             Try
-                ContextObj = TryCast(JToken.Parse(File.ReadAllText(ContextPath, Encoding.UTF8)), JObject)
+                Dim ContextError As String = ""
+                Dim ContextText = ForkReadTextFileBounded(ContextPath, 4L * 1024 * 1024, ContextError)
+                If ContextText Is Nothing Then Return ForkCliBusinessError("workflow-run", ContextError)
+                ContextObj = TryCast(JToken.Parse(ContextText), JObject)
                 If ContextObj Is Nothing Then Return ForkCliBusinessError("workflow-run", "上下文文件必须是 JSON 对象")
             Catch ex As Exception
                 Return ForkCliBusinessError("workflow-run", "解析上下文失败：" & ex.Message)
@@ -661,16 +702,26 @@ Public Module ForkCli
             End If
         End If
         Dim RequestText As String
+        Dim ReadError As String = ""
         Try
             If RequestPath = "-" Then
                 Using Reader As New StreamReader(Console.OpenStandardInput(), New UTF8Encoding(False), True)
-                    RequestText = Reader.ReadToEnd()
+                    Dim Buffer As New System.Text.StringBuilder()
+                    Dim Chunk(8191) As Char
+                    While True
+                        Dim ReadCount = Reader.Read(Chunk, 0, Chunk.Length)
+                        If ReadCount <= 0 Then Exit While
+                        Buffer.Append(Chunk, 0, ReadCount)
+                        If Buffer.Length > 16 * 1024 * 1024 Then Throw New Exception("批处理请求过大（上限 16 MB）")
+                    End While
+                    RequestText = Buffer.ToString()
                 End Using
             Else
                 If Not File.Exists(RequestPath) Then
                     Return ForkCliBusinessError("batch", "请求文件不存在：" & RequestPath)
                 End If
-                RequestText = File.ReadAllText(RequestPath, Encoding.UTF8)
+                RequestText = ForkReadTextFileBounded(RequestPath, 16L * 1024 * 1024, ReadError)
+                If RequestText Is Nothing Then Throw New Exception(ReadError)
             End If
         Catch ex As Exception
             Return ForkCliBusinessError("batch", "读取批处理请求失败：" & ex.Message)
@@ -719,7 +770,24 @@ Public Module ForkCli
             End If
             Dim StepCommand = If(StepObj("command")?.ToString, "").Trim().ToLowerInvariant()
             Dim StepArgs = ForkCliBuildStepArgs(StepObj)
-            Dim StepOutcome = ForkCliExecute(StepCommand, StepArgs.ToArray(), AppVersion, AppVersionCode)
+            If StepCommand.Length = 0 Then
+                Failed += 1
+                Dim Missing As New JObject()
+                Missing("index") = Index
+                Missing("command") = ""
+                Missing("ok") = False
+                Missing("exitCode") = 2
+                Missing("result") = ForkCliErrorToken("步骤缺少 command 字段")
+                Results.Add(Missing)
+                Continue For
+            End If
+            Dim StepOutcome As ForkCliOutcome
+            Try
+                StepOutcome = ForkCliExecute(StepCommand, StepArgs.ToArray(), AppVersion, AppVersionCode)
+            Catch ex As Exception
+                StepOutcome = New ForkCliOutcome With {.Command = StepCommand, .Ok = False, .ExitCode = 3,
+                    .Result = ForkCliErrorToken("步骤执行异常：" & ex.Message, ex.GetType().Name)}
+            End Try
             If Not StepOutcome.Ok Then Failed += 1
             Dim StepEnvelope As New JObject()
             StepEnvelope("index") = Index
@@ -747,6 +815,34 @@ Public Module ForkCli
 #End Region
 
 #Region "辅助函数"
+
+    Private Function ForkCliTrimPath(DirectoryPath As String) As String
+        Return If(DirectoryPath, "").Trim().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+    End Function
+
+    ''' <summary>解析 mods-check 的目标目录：Mod 目录、隔离实例目录或共享游戏根目录。</summary>
+    Private Function ForkCliResolveModsDirectory(Target As String) As String
+        Try
+            Dim Full = Path.GetFullPath(Target)
+            Dim DirectMods = Path.Combine(Full, "mods")
+            If Directory.Exists(DirectMods) Then Return DirectMods
+            Dim TargetName = Path.GetFileName(ForkCliTrimPath(Full))
+            If String.Equals(TargetName, "mods", StringComparison.OrdinalIgnoreCase) Then Return Full
+            Dim InferredGame = ForkCliTrimPath(ForkHealthInferGameDirectory(Full))
+            If InferredGame.Length > 0 AndAlso Not String.Equals(InferredGame, ForkCliTrimPath(Full), StringComparison.OrdinalIgnoreCase) Then
+                Dim InferredMods = Path.Combine(InferredGame, "mods")
+                If Directory.Exists(InferredMods) Then Return InferredMods
+                ' 版本目录但没有对应 mods 目录时，不再把版本核心 Jar 误当 Mod 扫描
+                If String.Equals(Path.GetFileName(ForkCliTrimPath(Path.GetDirectoryName(ForkCliTrimPath(Full)))), "versions", StringComparison.OrdinalIgnoreCase) OrElse
+                   File.Exists(Path.Combine(Full, TargetName & ".json")) Then
+                    Return ""
+                End If
+            End If
+            Return Full
+        Catch
+            Return ""
+        End Try
+    End Function
 
     ''' <summary>将批处理/工作流步骤对象转换为 CLI 参数列表。</summary>
     Friend Function ForkCliBuildStepArgs(StepObj As JObject) As List(Of String)
@@ -873,7 +969,7 @@ Public Module ForkCli
         Catalog.Add(ForkCliCatalogItem("version", "版本与协议信息", "无"))
         Catalog.Add(ForkCliCatalogItem("capabilities", "机器可读能力列表", "无"))
         Catalog.Add(ForkCliCatalogItem("health", "实例健康检查", "<instance> [--game <dir>]"))
-        Catalog.Add(ForkCliCatalogItem("rescue", "实例崩溃急救", "<instance> [--game <dir>] [--safe]"))
+        Catalog.Add(ForkCliCatalogItem("rescue", "实例崩溃急救", "<instance> [--game <dir>] [--safe] [--dry-run]"))
         Catalog.Add(ForkCliCatalogItem("manifest-export", "导出可复现实例清单", "<instance> [--game <dir>] [--dest <file>]"))
         Catalog.Add(ForkCliCatalogItem("manifest-verify", "校验实例与清单一致性", "<manifestFile> <instance> [--game <dir>]"))
         Catalog.Add(ForkCliCatalogItem("mods-check", "Mod 依赖图与冲突预检", "<modsDir|instance>"))
@@ -944,13 +1040,29 @@ Public Module ForkCli
         Catch
             EnvelopeText = Outcome.Result.ToString(Formatting.Indented)
         End Try
+        Dim WriteFailed As Boolean = False
+        Dim WriteError As String = ""
         If Not String.IsNullOrWhiteSpace(OutPath) Then
             Try
                 Dim Parent = Path.GetDirectoryName(OutPath)
                 If Not String.IsNullOrWhiteSpace(Parent) Then Directory.CreateDirectory(Parent)
                 File.WriteAllText(OutPath, EnvelopeText & Environment.NewLine, New UTF8Encoding(False))
+            Catch ex As Exception
+                WriteFailed = True
+                WriteError = ex.Message
+            End Try
+        End If
+        If WriteFailed Then
+            Try
+                Console.Error.WriteLine($"无法写出输出文件 {OutPath}：{WriteError}")
             Catch
             End Try
+            Try
+                Console.WriteLine(ForkCliEnvelope(New ForkCliOutcome With {.Command = Outcome.Command, .Ok = False, .ExitCode = 3,
+                    .Result = ForkCliErrorToken("无法写出输出文件：" & WriteError, "IOException")}).ToString(Formatting.None))
+            Catch
+            End Try
+            Return 3
         End If
         Try
             Console.WriteLine(EnvelopeText)

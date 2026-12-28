@@ -77,7 +77,7 @@
     'Fork 实验室：共享下载缓存管理
     Private Sub BtnSystemForkCache_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnSystemForkCache.Click
         Try
-            Dim CacheRoot = ForkDownloadSharedCacheRoot(PathTemp)
+            Dim CacheRoot = ForkDownloadSharedCacheRoot()
             Dim Stats = ForkDownloadGetCacheStats(CacheRoot)
             Dim SizeText As String
             If Stats.TotalBytes >= 1024 * 1024 * 1024 Then

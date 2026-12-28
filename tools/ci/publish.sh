@@ -10,38 +10,25 @@ stage() { echo "==> $*"; }
 on_exit() {
   local code=$1
   if [ "$code" -eq 0 ]; then return 0; fi
-  {
-    echo "# Publish failure diagnostics"
-    echo
-    echo "- exit: ${code}"
-    echo "- TAG: ${TAG:-<未设置>}"
-    echo "- INPUT_TAG: ${INPUT_TAG:-<空>}"
-    echo "- GITHUB_REF: ${GITHUB_REF:-<空>}"
-    echo "- GITHUB_REF_NAME: ${GITHUB_REF_NAME:-<空>}"
-    echo "- GITHUB_SHA: ${GITHUB_SHA:-<空>}"
-    echo "- VERSION: ${VERSION:-<空>}"
-    echo "- SOURCE_VERSION: ${SOURCE_VERSION:-<空>}"
-    echo "- VERSION_CODE: ${VERSION_CODE:-<空>}"
-    echo "- dist files: $(find dist -type f 2>/dev/null | wc -l)"
-    echo
-    echo '```text'
-    cat "$LOG_FILE" || true
-    echo '```'
-  } > /tmp/publish-diag.md || true
-  if [ -n "${GH_TOKEN:-}" ] && [ -n "${REPO:-}" ]; then
-    local diag_dir
-    diag_dir=$(mktemp -d)
-    cp /tmp/publish-diag.md "${diag_dir}/publish-diag.md" || true
-    (
-      cd "$diag_dir"
-      git init -q
-      git checkout -qb ci-diag
-      git config user.name "PCL-Fork Release Bot"
-      git config user.email "github-actions[bot]@users.noreply.github.com"
-      git add publish-diag.md
-      git commit -q -m "diag: publish failure (exit ${code})"
-      git push --force "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" ci-diag:refs/heads/ci-diag
-    ) || true
+  # 只在本次 Actions 运行日志中输出诊断，不把日志或令牌推送到公开分支
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    {
+      echo "## 发布失败诊断"
+      echo
+      echo "- exit: ${code}"
+      echo "- TAG: ${TAG:-<未设置>}"
+      echo "- INPUT_TAG: ${INPUT_TAG:-<空>}"
+      echo "- GITHUB_REF: ${GITHUB_REF:-<空>}"
+      echo "- GITHUB_REF_NAME: ${GITHUB_REF_NAME:-<空>}"
+      echo "- GITHUB_SHA: ${GITHUB_SHA:-<空>}"
+      echo "- VERSION: ${VERSION:-<空>}"
+      echo "- SOURCE_VERSION: ${SOURCE_VERSION:-<空>}"
+      echo "- VERSION_CODE: ${VERSION_CODE:-<空>}"
+      echo
+      echo '```text'
+      tail -n 200 "$LOG_FILE" || true
+      echo '```'
+    } >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
   fi
   echo "::error title=发布诊断::code=${code}; TAG=${TAG:-<未设置>}; INPUT_TAG=${INPUT_TAG:-<空>}; REF_NAME=${GITHUB_REF_NAME:-<空>}; VERSION=${VERSION:-<空>}; SOURCE=${SOURCE_VERSION:-<空>}; VCODE=${VERSION_CODE:-<空>}"
 }
@@ -93,6 +80,9 @@ if [ ! -f "release_assets/Plain Craft Launcher 2_Debug.exe" ] || [ ! -f "release
   ls -la dist release_assets
   exit 1
 fi
+# GitHub Release 会将资产文件名中的空格转换为点；提前统一命名，确保 SHA256SUMS.txt 与实际资产名一致
+mv "release_assets/Plain Craft Launcher 2.exe" "release_assets/Plain.Craft.Launcher.2.exe"
+mv "release_assets/Plain Craft Launcher 2_Debug.exe" "release_assets/Plain.Craft.Launcher.2_Debug.exe"
 ls -lh release_assets
 (cd release_assets && sha256sum *.exe > SHA256SUMS.txt)
 
@@ -157,8 +147,8 @@ stage "校验 GitHub Release 实际资产"
 rm -rf verified_assets
 mkdir -p verified_assets
 gh release download "$TAG" --repo "$REPO" --dir verified_assets --clobber \
-  --pattern "Plain Craft Launcher 2.exe" --pattern "Plain Craft Launcher 2_Debug.exe"
-if [ ! -f "verified_assets/Plain Craft Launcher 2.exe" ] || [ ! -f "verified_assets/Plain Craft Launcher 2_Debug.exe" ]; then
+  --pattern "Plain.Craft.Launcher.2.exe" --pattern "Plain.Craft.Launcher.2_Debug.exe"
+if [ ! -f "verified_assets/Plain.Craft.Launcher.2.exe" ] || [ ! -f "verified_assets/Plain.Craft.Launcher.2_Debug.exe" ]; then
   echo "::error::未能从 Release 下载校验资产"
   ls -la verified_assets
   exit 1
@@ -194,8 +184,8 @@ update = {
     "channel": "stable",
     "publishedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "sha256": {
-        "release": file_sha256("Plain Craft Launcher 2.exe"),
-        "debug": file_sha256("Plain Craft Launcher 2_Debug.exe"),
+        "release": file_sha256("Plain.Craft.Launcher.2.exe"),
+        "debug": file_sha256("Plain.Craft.Launcher.2_Debug.exe"),
     },
 }
 Path("update.json").write_text(json.dumps(update, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

@@ -63,6 +63,26 @@ Public Module ForkCore
         Return Builder.ToString()
     End Function
 
+    ''' <summary>带大小上限的 UTF-8 文本读取，避免超大外部文件占满内存。</summary>
+    Public Function ForkReadTextFileBounded(FilePath As String, MaxBytes As Long, ByRef ErrorText As String) As String
+        ErrorText = ""
+        Try
+            If String.IsNullOrWhiteSpace(FilePath) OrElse Not File.Exists(FilePath) Then
+                ErrorText = "文件不存在：" & If(FilePath, "")
+                Return Nothing
+            End If
+            Dim Info As New FileInfo(FilePath)
+            If Info.Length > MaxBytes Then
+                ErrorText = $"文件过大（{Info.Length} 字节，上限 {MaxBytes} 字节）：{FilePath}"
+                Return Nothing
+            End If
+            Return File.ReadAllText(FilePath, Encoding.UTF8)
+        Catch ex As Exception
+            ErrorText = "读取文件失败：" & ex.Message
+            Return Nothing
+        End Try
+    End Function
+
     ''' <summary>从版本号文本中解析四段式版本号，失败返回 Nothing。</summary>
     Public Function ForkTryParseVersion(Text As String) As Version
         If String.IsNullOrWhiteSpace(Text) Then Return Nothing
@@ -140,8 +160,16 @@ Public Module ForkCore
         If VersionCode <= 0 Then Results.Add(New ForkCheckItem("error", "更新清单 versionCode 必须为正整数"))
 
         Dim Url = If(ZipUrl, "").Trim()
-        If Not Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) Then
-            Results.Add(New ForkCheckItem("error", "更新清单 zipUrl 必须使用 HTTPS"))
+        Dim ParsedUrl As Uri = Nothing
+        If Not Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) OrElse
+           Not Uri.TryCreate(Url, UriKind.Absolute, ParsedUrl) OrElse
+           Not String.Equals(ParsedUrl.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) Then
+            Results.Add(New ForkCheckItem("error", "更新清单 zipUrl 必须为合法 HTTPS 地址"))
+        ElseIf Not String.Equals(ParsedUrl.Host, "github.com", StringComparison.OrdinalIgnoreCase) OrElse
+               Not ParsedUrl.AbsolutePath.StartsWith("/BV1pCqVYrEMW/PCL-fork/releases", StringComparison.OrdinalIgnoreCase) Then
+            Results.Add(New ForkCheckItem("error", "更新清单 zipUrl 必须指向本项目 GitHub Release 页面"))
+        ElseIf Not String.IsNullOrEmpty(ParsedUrl.UserInfo) Then
+            Results.Add(New ForkCheckItem("error", "更新清单 zipUrl 不允许包含用户凭据"))
         End If
 
         Dim NormalizedChannel = If(Channel, "").Trim().ToLowerInvariant()

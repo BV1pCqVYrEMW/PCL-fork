@@ -57,6 +57,7 @@ Public Class ForkRescueResult
     Public Property InstanceDirectory As String = ""
     Public Property BackupDirectory As String = ""
     Public Property SafeMode As Boolean = False
+    Public Property DryRun As Boolean = False
     Public Property Success As Boolean = True
     Public Property Actions As New List(Of String)
     Public Property Warnings As New List(Of String)
@@ -64,7 +65,7 @@ Public Class ForkRescueResult
     Public Function ToSummary() As String
         Dim Builder As New StringBuilder()
         Builder.AppendLine($"实例：{If(String.IsNullOrWhiteSpace(InstanceDirectory), "（未知）", Path.GetFileName(InstanceDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)))}")
-        Builder.AppendLine($"模式：{If(SafeMode, "安全模式（隔离全部 Mod）", "智能修复")}")
+        Builder.AppendLine($"模式：{If(SafeMode, "安全模式（隔离全部 Mod）", "智能修复")}{If(DryRun, "（演练，不修改任何文件）", "")}")
         Builder.AppendLine($"备份目录：{BackupDirectory}")
         Builder.AppendLine()
         If Actions.Count = 0 AndAlso Warnings.Count = 0 Then
@@ -84,11 +85,14 @@ Public Module ForkHealth
 
     Private ReadOnly HealthTextExtensions As String() = {".jar", ".zip", ".mrpack", ".litemod"}
     Private Const MaxLogReadBytes As Long = 512 * 1024
+    Private Const MaxVersionJsonBytes As Long = 4L * 1024 * 1024
+    Private Const MaxOptionsTextBytes As Long = 4L * 1024 * 1024
 
-    ''' <summary>推断实例对应的游戏根目录（versions 的上一级），无法推断时返回实例目录。</summary>
+    ''' <summary>推断实例对应的游戏根目录（versions 的上一级）；存在实例本地 mods/options 时视为版本隔离目录。</summary>
     Public Function ForkHealthInferGameDirectory(InstanceDirectory As String) As String
         Dim Root = ForkHealthTrimDirectory(InstanceDirectory)
         If Root.Length = 0 Then Return ""
+        If Directory.Exists(Path.Combine(Root, "mods")) OrElse File.Exists(Path.Combine(Root, "options.txt")) Then Return Root
         Dim Parent = Directory.GetParent(Root)
         If Parent IsNot Nothing Then
             Dim ParentOfParent = Parent.Parent
@@ -114,6 +118,14 @@ Public Module ForkHealth
         Catch
         End Try
         Return -1
+    End Function
+
+    Private Function ForkHealthSafeFileTimeUtc(FilePath As String) As DateTime
+        Try
+            If File.Exists(FilePath) Then Return File.GetLastWriteTimeUtc(FilePath)
+        Catch
+        End Try
+        Return DateTime.MinValue
     End Function
 
     ''' <summary>检查一个 Jar/Zip 文件是否可读且包含有效条目（不校验签名）。</summary>
@@ -151,6 +163,9 @@ Public Module ForkHealth
         Dim Size = ForkHealthSafeFileSize(VersionJsonPath)
         If Size <= 0 Then
             Return New ForkCheckItem("error", $"版本 JSON 为空文件：{Path.GetFileName(VersionJsonPath)}")
+        End If
+        If Size > MaxVersionJsonBytes Then
+            Return New ForkCheckItem("warn", $"版本 JSON 过大（{Size} 字节，上限 {MaxVersionJsonBytes} 字节），已跳过内容解析")
         End If
         Dim Raw As String
         Try
@@ -237,7 +252,7 @@ Public Module ForkHealth
             Next
         Catch
         End Try
-        Return If(Candidates.OrderByDescending(Function(P) ForkHealthSafeFileSize(P)).FirstOrDefault(), "")
+        Return If(Candidates.OrderByDescending(Function(P) ForkHealthSafeFileTimeUtc(P)).ThenByDescending(Function(P) ForkHealthSafeFileSize(P)).FirstOrDefault(), "")
     End Function
 
     ''' <summary>检查单个实例（版本目录）与共享游戏目录的健康状况。</summary>
@@ -298,6 +313,8 @@ Public Module ForkHealth
                 Dim OptionSize = ForkHealthSafeFileSize(OptionsPath)
                 If OptionSize = 0 Then
                     Report.Issues.Add(New ForkCheckItem("warn", "options.txt 为空文件，游戏设置可能损坏"))
+                ElseIf OptionSize > MaxOptionsTextBytes Then
+                    Report.Issues.Add(New ForkCheckItem("warn", $"options.txt 过大（{OptionSize} 字节，上限 {MaxOptionsTextBytes} 字节），已跳过内容检查"))
                 ElseIf OptionSize > 0 Then
                     Try
                         Dim OptionText = File.ReadAllText(OptionsPath, Encoding.UTF8)
@@ -384,9 +401,13 @@ Public Module ForkHealth
         Return Reports.OrderBy(Function(R) R.Score).ThenBy(Function(R) R.InstanceName, StringComparer.OrdinalIgnoreCase).ToList()
     End Function
 
-    Private Function ForkHealthCopyFileToBackup(SourcePath As String, TargetDirectory As String, Actions As List(Of String), Warnings As List(Of String)) As Boolean
+    Private Function ForkHealthCopyFileToBackup(SourcePath As String, TargetDirectory As String, Actions As List(Of String), Warnings As List(Of String), Optional DryRun As Boolean = False) As Boolean
         If Not File.Exists(SourcePath) Then Return False
         Try
+            If DryRun Then
+                Actions.Add($"（演练）将备份 {Path.GetFileName(SourcePath)} → {Path.Combine(TargetDirectory, Path.GetFileName(SourcePath))}")
+                Return True
+            End If
             Directory.CreateDirectory(TargetDirectory)
             Dim Target = Path.Combine(TargetDirectory, Path.GetFileName(SourcePath))
             Dim Index = 2
@@ -404,9 +425,13 @@ Public Module ForkHealth
     End Function
 
     Private Function ForkHealthMoveFileToBackup(SourcePath As String, TargetDirectory As String, ActionLabel As String,
-                                               Actions As List(Of String), Warnings As List(Of String)) As Boolean
+                                               Actions As List(Of String), Warnings As List(Of String), Optional DryRun As Boolean = False) As Boolean
         If Not File.Exists(SourcePath) Then Return False
         Try
+            If DryRun Then
+                Actions.Add($"（演练）将{ActionLabel}：{Path.GetFileName(SourcePath)} → {Path.Combine(TargetDirectory, Path.GetFileName(SourcePath))}")
+                Return True
+            End If
             Directory.CreateDirectory(TargetDirectory)
             Dim Target = Path.Combine(TargetDirectory, Path.GetFileName(SourcePath))
             Dim Index = 2
@@ -428,7 +453,7 @@ Public Module ForkHealth
         End Try
     End Function
 
-    Private Function ForkHealthCreateBackupDirectory(InstanceDirectory As String) As String
+    Private Function ForkHealthPlanBackupDirectory(InstanceDirectory As String) As String
         Dim RescueRoot = Path.Combine(InstanceDirectory, ".pcl-fork-rescue")
         Dim BaseName = DateTime.Now.ToString("yyyyMMdd-HHmmss")
         Dim Candidate = Path.Combine(RescueRoot, BaseName)
@@ -437,16 +462,22 @@ Public Module ForkHealth
             Candidate = Path.Combine(RescueRoot, BaseName & "-" & Index)
             Index += 1
         End While
+        Return Candidate
+    End Function
+
+    Private Function ForkHealthCreateBackupDirectory(InstanceDirectory As String) As String
+        Dim Candidate = ForkHealthPlanBackupDirectory(InstanceDirectory)
         Directory.CreateDirectory(Candidate)
         Return Candidate
     End Function
 
     ''' <summary>
     ''' 实例崩溃急救：先完整备份诊断证据，再隔离损坏 Mod、恢复可用的配置备份；
-    ''' SafeMode=True 时额外隔离全部 Mod（安全模式）。
+    ''' SafeMode=True 时额外隔离全部 Mod（安全模式）；共享游戏目录默认只做只读备份，避免影响其他实例；
+    ''' DryRun=True 时仅输出计划动作，不修改任何文件。
     ''' </summary>
-    Public Function ForkHealthRescue(InstanceDirectory As String, Optional GameDirectory As String = Nothing, Optional SafeMode As Boolean = False) As ForkRescueResult
-        Dim Result As New ForkRescueResult With {.SafeMode = SafeMode}
+    Public Function ForkHealthRescue(InstanceDirectory As String, Optional GameDirectory As String = Nothing, Optional SafeMode As Boolean = False, Optional DryRun As Boolean = False) As ForkRescueResult
+        Dim Result As New ForkRescueResult With {.SafeMode = SafeMode, .DryRun = DryRun}
         Dim VersionRoot = ForkHealthTrimDirectory(InstanceDirectory)
         Result.InstanceDirectory = VersionRoot
         If VersionRoot.Length = 0 OrElse Not Directory.Exists(VersionRoot) Then
@@ -458,17 +489,23 @@ Public Module ForkHealth
         Dim Before = ForkHealthInspectInstance(VersionRoot, GameRoot)
         Dim BackupDir As String
         Try
-            BackupDir = ForkHealthCreateBackupDirectory(VersionRoot)
+            If DryRun Then
+                BackupDir = ForkHealthPlanBackupDirectory(VersionRoot)
+            Else
+                BackupDir = ForkHealthCreateBackupDirectory(VersionRoot)
+            End If
         Catch ex As Exception
             Result.Success = False
             Result.Warnings.Add("无法创建急救备份目录：" & ex.Message)
             Return Result
         End Try
         Result.BackupDirectory = BackupDir
-        Try
-            File.WriteAllText(Path.Combine(BackupDir, "health-before.txt"), Before.ToSummary(), Encoding.UTF8)
-        Catch
-        End Try
+        If Not DryRun Then
+            Try
+                File.WriteAllText(Path.Combine(BackupDir, "health-before.txt"), Before.ToSummary(), Encoding.UTF8)
+            Catch
+            End Try
+        End If
 
         If Not Directory.Exists(GameRoot) Then
             Result.Success = False
@@ -476,33 +513,52 @@ Public Module ForkHealth
             Return Result
         End If
 
+        Dim SameRoot As Boolean
+        Try
+            SameRoot = String.Equals(Path.GetFullPath(GameRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                                      Path.GetFullPath(VersionRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                                      StringComparison.OrdinalIgnoreCase)
+        Catch
+            SameRoot = String.Equals(GameRoot, VersionRoot, StringComparison.OrdinalIgnoreCase)
+        End Try
+        Dim SharedGameRoot As Boolean = Not SameRoot
+        If SharedGameRoot Then
+            Result.Warnings.Add($"检测到共享游戏目录（{GameRoot}）：为避免影响其他实例，本次仅备份日志/崩溃报告/配置副本，不移动或修改共享目录中的文件；如需完整急救，请启用版本隔离或为实例指定独立游戏目录。")
+        End If
+
         ' 1) 备份配置、日志与崩溃证据
         Dim OptionsPath = Path.Combine(GameRoot, "options.txt")
-        ForkHealthCopyFileToBackup(OptionsPath, Path.Combine(BackupDir, "config"), Result.Actions, Result.Warnings)
+        ForkHealthCopyFileToBackup(OptionsPath, Path.Combine(BackupDir, "config"), Result.Actions, Result.Warnings, DryRun)
         Dim LatestLog = Path.Combine(GameRoot, "logs", "latest.log")
         If File.Exists(LatestLog) Then
-            ForkHealthCopyFileToBackup(LatestLog, Path.Combine(BackupDir, "logs"), Result.Actions, Result.Warnings)
-            ForkHealthMoveFileToBackup(LatestLog, Path.Combine(BackupDir, "logs-archived"), "归档最新日志", Result.Actions, Result.Warnings)
+            ForkHealthCopyFileToBackup(LatestLog, Path.Combine(BackupDir, "logs"), Result.Actions, Result.Warnings, DryRun)
+            If Not SharedGameRoot Then
+                ForkHealthMoveFileToBackup(LatestLog, Path.Combine(BackupDir, "logs-archived"), "归档最新日志", Result.Actions, Result.Warnings, DryRun)
+            End If
         End If
         Dim CrashDir = Path.Combine(GameRoot, "crash-reports")
         If Directory.Exists(CrashDir) Then
             Try
                 For Each CrashFile In Directory.GetFiles(CrashDir, "crash-*.txt", SearchOption.TopDirectoryOnly)
-                    ForkHealthMoveFileToBackup(CrashFile, Path.Combine(BackupDir, "crash-reports"), "归档崩溃报告", Result.Actions, Result.Warnings)
+                    If SharedGameRoot Then
+                        ForkHealthCopyFileToBackup(CrashFile, Path.Combine(BackupDir, "crash-reports"), Result.Actions, Result.Warnings, DryRun)
+                    Else
+                        ForkHealthMoveFileToBackup(CrashFile, Path.Combine(BackupDir, "crash-reports"), "归档崩溃报告", Result.Actions, Result.Warnings, DryRun)
+                    End If
                 Next
             Catch ex As Exception
-                Result.Warnings.Add("归档崩溃报告失败：" & ex.Message)
+                Result.Warnings.Add("处理崩溃报告失败：" & ex.Message)
             End Try
         End If
 
-        ' 2) 隔离损坏/空 Mod
+        ' 2) 隔离损坏/空 Mod（仅独立游戏目录）
         Dim ModsDir = Path.Combine(GameRoot, "mods")
         Dim QuarantineDir = Path.Combine(BackupDir, "quarantined-mods")
-        If Directory.Exists(ModsDir) Then
+        If Not SharedGameRoot AndAlso Directory.Exists(ModsDir) Then
             Try
                 For Each ModFile In Directory.GetFiles(ModsDir, "*.jar", SearchOption.TopDirectoryOnly)
                     If Not ForkHealthIsValidModJar(ModFile) Then
-                        ForkHealthMoveFileToBackup(ModFile, QuarantineDir, "隔离损坏 Mod", Result.Actions, Result.Warnings)
+                        ForkHealthMoveFileToBackup(ModFile, QuarantineDir, "隔离损坏 Mod", Result.Actions, Result.Warnings, DryRun)
                     End If
                 Next
             Catch ex As Exception
@@ -510,33 +566,42 @@ Public Module ForkHealth
             End Try
         End If
 
-        ' 3) 恢复 options.txt
-        Dim NeedOptionsRestore = File.Exists(OptionsPath) AndAlso ForkHealthSafeFileSize(OptionsPath) = 0
-        If Not File.Exists(OptionsPath) Then
-            Dim Backup = ForkHealthFindLatestBackup(GameRoot)
-            If Backup.Length > 0 Then NeedOptionsRestore = True
-        End If
-        If NeedOptionsRestore Then
-            Dim BackupOption = ForkHealthFindLatestBackup(GameRoot)
-            If BackupOption.Length > 0 Then
-                Try
-                    If File.Exists(OptionsPath) Then
-                        ForkHealthMoveFileToBackup(OptionsPath, Path.Combine(BackupDir, "config-broken"), "隔离损坏配置", Result.Actions, Result.Warnings)
-                    End If
-                    File.Copy(BackupOption, OptionsPath, True)
-                    Result.Actions.Add($"已从 {Path.GetFileName(BackupOption)} 恢复 options.txt")
-                Catch ex As Exception
-                    Result.Warnings.Add("恢复 options.txt 失败：" & ex.Message)
-                End Try
+        ' 3) 恢复 options.txt（仅独立游戏目录）
+        If Not SharedGameRoot Then
+            Dim NeedOptionsRestore = File.Exists(OptionsPath) AndAlso ForkHealthSafeFileSize(OptionsPath) = 0
+            If Not File.Exists(OptionsPath) Then
+                Dim Backup = ForkHealthFindLatestBackup(GameRoot)
+                If Backup.Length > 0 Then NeedOptionsRestore = True
+            End If
+            If NeedOptionsRestore Then
+                Dim BackupOption = ForkHealthFindLatestBackup(GameRoot)
+                If BackupOption.Length > 0 Then
+                    Try
+                        If DryRun Then
+                            If File.Exists(OptionsPath) Then
+                                Result.Actions.Add("（演练）将隔离损坏配置：options.txt → " & Path.Combine(BackupDir, "config-broken", "options.txt"))
+                            End If
+                            Result.Actions.Add($"（演练）将从 {Path.GetFileName(BackupOption)} 恢复 options.txt")
+                        Else
+                            If File.Exists(OptionsPath) Then
+                                ForkHealthMoveFileToBackup(OptionsPath, Path.Combine(BackupDir, "config-broken"), "隔离损坏配置", Result.Actions, Result.Warnings)
+                            End If
+                            File.Copy(BackupOption, OptionsPath, True)
+                            Result.Actions.Add($"已从 {Path.GetFileName(BackupOption)} 恢复 options.txt")
+                        End If
+                    Catch ex As Exception
+                        Result.Warnings.Add("恢复 options.txt 失败：" & ex.Message)
+                    End Try
+                End If
             End If
         End If
 
-        ' 4) 安全模式：隔离全部 Mod
-        If SafeMode AndAlso Directory.Exists(ModsDir) Then
+        ' 4) 安全模式：隔离全部 Mod（仅独立游戏目录）
+        If SafeMode AndAlso Not SharedGameRoot AndAlso Directory.Exists(ModsDir) Then
             Dim SafeModeDir = Path.Combine(BackupDir, "safe-mode-mods")
             Try
                 For Each ModFile In Directory.GetFiles(ModsDir, "*.jar", SearchOption.TopDirectoryOnly)
-                    ForkHealthMoveFileToBackup(ModFile, SafeModeDir, "安全模式隔离 Mod", Result.Actions, Result.Warnings)
+                    ForkHealthMoveFileToBackup(ModFile, SafeModeDir, "安全模式隔离 Mod", Result.Actions, Result.Warnings, DryRun)
                 Next
             Catch ex As Exception
                 Result.Warnings.Add("安全模式隔离 Mod 失败：" & ex.Message)
@@ -544,22 +609,23 @@ Public Module ForkHealth
         End If
 
         ' 5) 写出修复报告
-        Dim After = ForkHealthInspectInstance(VersionRoot, GameRoot)
-        Dim Summary As New StringBuilder()
-        Summary.AppendLine("PCL-Fork 实例崩溃急救报告")
-        Summary.AppendLine("时间：" & DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"))
-        Summary.AppendLine(Result.ToSummary())
-        Summary.AppendLine()
-        Summary.AppendLine("修复前：")
-        Summary.AppendLine(Before.ToSummary())
-        Summary.AppendLine()
-        Summary.AppendLine("修复后：")
-        Summary.AppendLine(After.ToSummary())
-        Try
-            File.WriteAllText(Path.Combine(BackupDir, "rescue-report.txt"), Summary.ToString(), Encoding.UTF8)
-        Catch
-        End Try
-        If Result.Warnings.Count > 0 Then Result.Success = False
+        If Not DryRun Then
+            Dim After = ForkHealthInspectInstance(VersionRoot, GameRoot)
+            Dim Summary As New StringBuilder()
+            Summary.AppendLine("PCL-Fork 实例崩溃急救报告")
+            Summary.AppendLine("时间：" & DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"))
+            Summary.AppendLine(Result.ToSummary())
+            Summary.AppendLine()
+            Summary.AppendLine("修复前：")
+            Summary.AppendLine(Before.ToSummary())
+            Summary.AppendLine()
+            Summary.AppendLine("修复后：")
+            Summary.AppendLine(After.ToSummary())
+            Try
+                File.WriteAllText(Path.Combine(BackupDir, "rescue-report.txt"), Summary.ToString(), Encoding.UTF8)
+            Catch
+            End Try
+        End If
         Return Result
     End Function
 
