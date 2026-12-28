@@ -7,9 +7,6 @@ Imports System.Text.RegularExpressions
 Imports Newtonsoft.Json
 Imports Newtonsoft.Json.Linq
 
-''' <summary>
-''' Fork 实验室：可复现实例清单校验结果。
-''' </summary>
 Public Class ForkManifestVerifyResult
     Public Property ManifestName As String = ""
     Public Property TotalExpected As Integer = 0
@@ -57,7 +54,7 @@ Public Module ForkManifest
     End Function
 
     Private Function ForkManifestEnumerateGameFiles(GameDirectory As String) As List(Of KeyValuePair(Of String, String))
-        ' 返回 相对路径（统一用 /）→ 绝对路径
+
         Dim Result As New List(Of KeyValuePair(Of String, String))
         If Not Directory.Exists(GameDirectory) Then Return Result
         Dim Root = ForkManifestTrim(GameDirectory)
@@ -132,7 +129,6 @@ Public Module ForkManifest
         Return Name
     End Function
 
-    ''' <summary>为实例生成可复现实例清单（JSON 字符串）。</summary>
     Public Function ForkManifestExport(InstanceDirectory As String, GameDirectory As String, Optional OutputPath As String = Nothing) As String
         Dim VersionRoot = ForkManifestTrim(InstanceDirectory)
         Dim GameRoot = ForkManifestTrim(GameDirectory)
@@ -195,7 +191,6 @@ Public Module ForkManifest
         End Try
     End Function
 
-    ''' <summary>校验目标实例是否符合清单描述，返回缺失/变更/额外文件清单。</summary>
     Public Function ForkManifestVerify(ManifestJson As String, InstanceDirectory As String, GameDirectory As String) As ForkManifestVerifyResult
         Dim Result As New ForkManifestVerifyResult()
         Dim VersionRoot = ForkManifestTrim(InstanceDirectory)
@@ -313,7 +308,6 @@ Public Module ForkManifest
         Return Result
     End Function
 
-    ''' <summary>将清单写入默认位置：实例目录\PCL\Fork\manifest.json。</summary>
     Public Function ForkManifestDefaultPath(InstanceDirectory As String) As String
         Return Path.Combine(ForkManifestTrim(InstanceDirectory), "PCL", "Fork", "manifest.json")
     End Function

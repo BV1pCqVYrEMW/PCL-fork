@@ -6,7 +6,6 @@ Class MySearchBox
         TextBox.Focus()
     End Sub
 
-    '属性
     Public Property HintText() As String
         Get
             Return TextBox.HintText

@@ -1,4 +1,4 @@
-﻿Imports System
+Imports System
 Imports System.Collections.Generic
 Imports System.IO
 Imports System.Linq
@@ -6,7 +6,6 @@ Imports System.Text
 Imports Newtonsoft.Json
 Imports Newtonsoft.Json.Linq
 
-''' <summary>CLI 命令执行结果。</summary>
 Public Class ForkCliOutcome
     Public Property Command As String = ""
     Public Property Ok As Boolean = True
@@ -14,7 +13,6 @@ Public Class ForkCliOutcome
     Public Property Result As JToken = New JObject()
 End Class
 
-''' <summary>CLI 参数解析结果。</summary>
 Public Class ForkCliOptions
     Public Property Positionals As New List(Of String)
     Public Property Values As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
@@ -56,10 +54,6 @@ Public Class ForkCliOptions
     End Function
 End Class
 
-''' <summary>
-''' Fork 实验室：无头 CLI 与本地自动化接口（--fork-cli / --cli）。
-''' 输出可读文本或 --json 结构化结果，支持 --out 写入文件与 batch JSON 批处理。
-''' </summary>
 Public Module ForkCli
 
     Public Const ForkCliSchemaVersion As Integer = 1
@@ -71,12 +65,10 @@ Public Module ForkCli
     <ThreadStatic>
     Private _ForkCliActiveWorkflows As List(Of String)
 
-    Private ReadOnly ForkCliValueOptions As String() = {"--game", "--dest", "--current", "--file", "--out"}
     Private ReadOnly ForkCliFlagNames As String() = {"--json", "--safe", "--dry-run", "--help", "--quiet"}
 
     Private Declare Function AttachConsole Lib "kernel32" (dwProcessId As Integer) As Boolean
 
-    ''' <summary>CLI 入口：参数以 --fork-cli 或 --cli 开头，返回进程退出码。</summary>
     Public Function ForkCliRun(args As String(), AppVersion As String, AppVersionCode As Integer) As Integer
         ForkCliPrepareConsole()
         If args Is Nothing OrElse args.Length < 2 Then
@@ -103,7 +95,6 @@ Public Module ForkCli
         Return ForkCliEmit(Outcome, OutPath, WantJson)
     End Function
 
-    ''' <summary>执行单个 CLI 命令并返回结果对象，不直接输出。</summary>
     Public Function ForkCliExecute(Command As String, args As String(), AppVersion As String, AppVersionCode As Integer) As ForkCliOutcome
         Dim Cmd = If(Command, "").Trim().ToLowerInvariant()
         If Cmd <> "help" AndAlso Cmd <> "--help" AndAlso Cmd <> "-h" AndAlso ForkCliWantsHelp(args) Then
@@ -141,7 +132,6 @@ Public Module ForkCli
         End Try
     End Function
 
-    ''' <summary>按与 ForkCliParse 相同的规则判断是否请求帮助；跳过选项值时不会把 "-h"/"--help" 误判为帮助。</summary>
     Private Function ForkCliWantsHelp(args As String()) As Boolean
         If args Is Nothing Then Return False
         Dim Index = 0
@@ -668,7 +658,7 @@ Public Module ForkCli
     End Function
 
     Private Function ForkCliCmdWorkflowRun(args As String(), AppVersion As String, AppVersionCode As Integer) As ForkCliOutcome
-        ' 以当前线程的调用链检测同一工作流文件的直接/间接循环调用；这也避免了“分支自引用”导致结果指数放大
+
         Dim Options = ForkCliParse(args)
         Dim WorkflowPath As String = Nothing
         If Options.Positionals.Count = 1 AndAlso Not Options.HasUnknownOption("--context") AndAlso Not Options.HasUnknownFlag() Then
@@ -871,7 +861,6 @@ Public Module ForkCli
         Return If(DirectoryPath, "").Trim().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
     End Function
 
-    ''' <summary>解析 mods-check 的目标目录：Mod 目录、隔离实例目录或共享游戏根目录；找不到 mods 时返回空串而不是把版本核心 Jar 当 Mod 扫描。</summary>
     Private Function ForkCliResolveModsDirectory(Target As String) As String
         Try
             Dim Full = Path.GetFullPath(Target)
@@ -883,14 +872,13 @@ Public Module ForkCli
             If InferredGame.Length > 0 AndAlso Not String.Equals(InferredGame, ForkCliTrimPath(Full), StringComparison.OrdinalIgnoreCase) Then
                 Dim InferredMods = Path.Combine(InferredGame, "mods")
                 If Directory.Exists(InferredMods) Then Return InferredMods
-                ' 版本目录但没有对应 mods 目录时，不再把版本核心 Jar 误当 Mod 扫描
+
                 If String.Equals(Path.GetFileName(ForkCliTrimPath(Path.GetDirectoryName(ForkCliTrimPath(Full)))), "versions", StringComparison.OrdinalIgnoreCase) OrElse
                    File.Exists(Path.Combine(Full, TargetName & ".json")) Then
                     Return ""
                 End If
             End If
-            ' InferredGame 等于 Full 时：若 Full 是版本目录（有 <name>.json）或游戏根目录（有 versions/saves），
-            ' 只是缺少 mods 文件夹，不能把目录本身当成 Mod 目录扫描。
+
             If InferredGame.Length > 0 AndAlso String.Equals(InferredGame, ForkCliTrimPath(Full), StringComparison.OrdinalIgnoreCase) Then
                 If File.Exists(Path.Combine(Full, TargetName & ".json")) OrElse
                    Directory.Exists(Path.Combine(Full, "versions")) OrElse
@@ -904,7 +892,6 @@ Public Module ForkCli
         End Try
     End Function
 
-    ''' <summary>将批处理/工作流步骤对象转换为 CLI 参数列表。</summary>
     Friend Function ForkCliBuildStepArgs(StepObj As JObject) As List(Of String)
         Dim StepArgs As New List(Of String)
         If StepObj Is Nothing Then Return StepArgs
@@ -950,7 +937,7 @@ Public Module ForkCli
                 If StepObj("cache") IsNot Nothing Then StepArgs.Add("--cache") : StepArgs.Add(StepObj("cache").ToString())
             Case "version", "capabilities", "help"
             Case Else
-                ' 将对象字段转为通用 --key value 以便扩展
+
                 For Each Prop In StepObj.Properties()
                     If String.Equals(Prop.Name, "command", StringComparison.OrdinalIgnoreCase) OrElse
                        String.Equals(Prop.Name, "index", StringComparison.OrdinalIgnoreCase) OrElse

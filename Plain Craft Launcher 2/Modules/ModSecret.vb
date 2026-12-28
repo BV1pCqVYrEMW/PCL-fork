@@ -1,18 +1,14 @@
-﻿'由于包含加解密等安全信息，本文件中的部分代码已被删除
-
+﻿
 Friend Module ModSecret
 
-    '标注 PCL 的不同分支，仅用于替换标记
     Public Const VersionBranchMain As String = "OpenSource"
-    '在开源版的注册表与常规版的注册表隔离，以防数据冲突
+
     Public Const RegFolder As String = "PCLDebug"
-    '用于微软登录的 ClientId
-    '本 fork 预留 2e83bd78-5f84-43da-ad36-2eac4a04f1c9（原注册于企业租户，无法取得 XBL 权限）
-    '正版登录需在「个人 Microsoft 帐户」租户下注册应用后，用环境变量 PCL_MS_CLIENT_ID 覆盖
+
     Public OAuthClientId As String = If(Environment.GetEnvironmentVariable("PCL_MS_CLIENT_ID"), "2e83bd78-5f84-43da-ad36-2eac4a04f1c9")
-    'CurseForge API Key
+
     Public CurseForgeAPIKey As String = If(Environment.GetEnvironmentVariable("PCL_CURSEFORGE_API_KEY"), "")
-    '用于匿名数据收集的腾讯云日志服务上报 URL，形如 https://{region}.cls.tencentcs.com/track?topic_id={topic_id}
+
     Public Const ClsBaseUrl As String = ""
 
 #Region "网络鉴权"
@@ -23,13 +19,11 @@ Friend Module ModSecret
         If Not UrlWithMark.EndsWithF("{CDN}") Then Return UrlWithMark
         Return UrlWithMark.Replace("{CDN}", "").Replace(" ", "%20")
     End Function
-    ''' <summary>
-    ''' 设置 Headers 的 UA、Referer。
-    ''' </summary>
+
     Friend Sub SecretHeadersSign(Url As String, ByRef Req As HttpRequestMessage, Optional SimulateBrowserHeaders As Boolean = False)
         If Not Req.Headers.UserAgent.Any Then
             If Url.Contains("baidupcs.com") OrElse Url.Contains("baidu.com") Then
-                Req.Headers.Add("User-Agent", "LogStatistic")  '#4951
+                Req.Headers.Add("User-Agent", "LogStatistic")
             ElseIf SimulateBrowserHeaders Then
                 Req.Headers.Add("User-Agent", $"PCL2/{VersionBaseName}.{CInt(BuildType)} Mozilla/5.0 AppleWebKit/537.36 Chrome/63.0.3239.132 Safari/537.36")
             Else
@@ -73,53 +67,50 @@ Friend Module ModSecret
             If ThemeNow = NewTheme AndAlso NewTheme >= 0 Then Return
             If NewTheme >= 0 Then ThemeNow = NewTheme
 
-            '按主题序号设置色相、饱和度与亮度偏移。
-            '开源版原本把这三项写死为 210/85/0，导致切换主题时颜色完全不变，
-            '表现为所有主题都是同一种蓝色，这里补回各主题的配色参数。
             Dim ActiveThemePack = ForkThemeGetActivePack()
             If ActiveThemePack IsNot Nothing Then
-                'Fork 实验室：激活的主题包优先于内置主题
+
                 ColorHue = ActiveThemePack.Hue
                 ColorSat = ActiveThemePack.Sat
                 ColorLightAdjust = ActiveThemePack.LightAdjust
                 ColorHueTopbarDelta = ActiveThemePack.TopbarDelta
             Else
             Select Case ThemeNow
-                Case 1 '甜柠青
+                Case 1
                     ColorHue = 175 : ColorSat = 80 : ColorLightAdjust = 0 : ColorHueTopbarDelta = 0
-                Case 2 '小草绿
+                Case 2
                     ColorHue = 120 : ColorSat = 70 : ColorLightAdjust = 0 : ColorHueTopbarDelta = 0
-                Case 3 '菠萝黄
+                Case 3
                     ColorHue = 45 : ColorSat = 85 : ColorLightAdjust = 0 : ColorHueTopbarDelta = 0
-                Case 4 '橡木棕
+                Case 4
                     ColorHue = 28 : ColorSat = 55 : ColorLightAdjust = -5 : ColorHueTopbarDelta = 0
-                Case 5 '玄素黑
+                Case 5
                     ColorHue = 210 : ColorSat = 0 : ColorLightAdjust = 0 : ColorHueTopbarDelta = 0
-                Case 6 '铁杆粉
+                Case 6
                     ColorHue = 340 : ColorSat = 80 : ColorLightAdjust = 0 : ColorHueTopbarDelta = 0
-                Case 7 '神秘紫
+                Case 7
                     ColorHue = 270 : ColorSat = 75 : ColorLightAdjust = 0 : ColorHueTopbarDelta = 0
-                Case 8 '秋仪金
+                Case 8
                     ColorHue = 40 : ColorSat = 75 : ColorLightAdjust = 0 : ColorHueTopbarDelta = 0
-                Case 9 '活跃橙
+                Case 9
                     ColorHue = 25 : ColorSat = 90 : ColorLightAdjust = 0 : ColorHueTopbarDelta = 0
-                Case 10 '跳票红
+                Case 10
                     ColorHue = 0 : ColorSat = 80 : ColorLightAdjust = 0 : ColorHueTopbarDelta = 0
-                Case 11 '极客蓝
+                Case 11
                     ColorHue = 210 : ColorSat = 85 : ColorLightAdjust = -10 : ColorHueTopbarDelta = 0
-                Case 12 '滑稽彩（彩蛋主题的彩虹动画在开源版未实现，退化为固定色）
+                Case 12
                     ColorHue = 300 : ColorSat = 85 : ColorLightAdjust = 0 : ColorHueTopbarDelta = 12
-                Case 13 '欧皇彩（同上）
+                Case 13
                     ColorHue = 160 : ColorSat = 80 : ColorLightAdjust = 0 : ColorHueTopbarDelta = 15
-                Case 14 '自定义（读取设置中的色调/饱和度/亮度/渐变）
-                    '注意：本项目目标框架为 .NET Framework 4.8，没有 Math.Clamp，使用 Math.Max/Min
+                Case 14
+
                     ColorHue = Math.Max(0, Math.Min(360, Settings.Get(Of Integer)("UiLauncherHue")))
                     ColorSat = Math.Max(0, Math.Min(100, Settings.Get(Of Integer)("UiLauncherSat")))
-                    '滑条范围 0-40，中值 20 表示不偏移，映射到 -20~+20
+
                     ColorLightAdjust = Math.Max(0, Math.Min(40, Settings.Get(Of Integer)("UiLauncherLight"))) - 20
-                    '滑条范围 0-180，中值 90 表示无渐变，映射到 ±15 的顶部条色相偏移
+
                     ColorHueTopbarDelta = CInt((Math.Max(0, Math.Min(180, Settings.Get(Of Integer)("UiLauncherDelta"))) - 90) / 6.0)
-                Case Else '0 龙猫蓝，以及未单独定义的主题
+                Case Else
                     ColorHue = 210 : ColorSat = 85 : ColorLightAdjust = 0 : ColorHueTopbarDelta = 0
             End Select
             End If
@@ -165,7 +156,7 @@ Friend Module ModSecret
         RunInUi(
         Sub()
             If Not FrmMain.IsLoaded Then Return
-            '顶部条背景
+
             Dim Brush = New LinearGradientBrush With {.EndPoint = New Point(1, 0), .StartPoint = New Point(0, 0)}
             Dim Deltas = ColorHueTopbarDelta.Switch(Function(d) New Integer() {-d, 0, d}, Function(d) d)
             Brush.GradientStops.Add(New GradientStop With {.Offset = 0, .Color = New MyColor().FromHSL2(ColorHue + Deltas(0), ColorSat, 48 + ColorLightAdjust)})
@@ -173,7 +164,7 @@ Friend Module ModSecret
             Brush.GradientStops.Add(New GradientStop With {.Offset = 1, .Color = New MyColor().FromHSL2(ColorHue + Deltas(2), ColorSat, 48 + ColorLightAdjust)})
             FrmMain.PanTitle.Background = Brush
             FrmMain.PanTitle.Background.Freeze()
-            '主页面背景
+
             If Settings.Get(Of Boolean)("UiBackgroundColorful") Then
                 Brush = New LinearGradientBrush With {.EndPoint = New Point(0.1, 1), .StartPoint = New Point(0.9, 0)}
                 Brush.GradientStops.Add(New GradientStop With {.Offset = -0.1, .Color = New MyColor().FromHSL2(ColorHue - 15, ColorSat * 0.8, 91)})
@@ -199,16 +190,12 @@ Friend Module ModSecret
 
 #Region "更新"
 
-    '仓库内的更新清单。检查更新按钮会先 GET 此 JSON，再按其 changelog 地址获取完整更新日志。
     Private Const UpdateJsonUrl As String = "https://raw.githubusercontent.com/BV1pCqVYrEMW/PCL-fork/main/update.json"
     Private Const UpdateJsonBackupUrl As String = "https://cdn.jsdelivr.net/gh/BV1pCqVYrEMW/PCL-fork@main/update.json"
     Private Const UpdateReleasePageUrl As String = "https://github.com/BV1pCqVYrEMW/PCL-fork/releases"
 
     Private IsUpdateChecking As Boolean = False
 
-    ''' <summary>
-    ''' 从版本号文本中解析四段式版本号，失败时返回 Nothing。
-    ''' </summary>
     Private Function UpdateTryParseVersion(Text As String) As Version
         If String.IsNullOrWhiteSpace(Text) Then Return Nothing
         Dim Match = System.Text.RegularExpressions.Regex.Match(Text, "\d+(?:\.\d+){1,3}")
@@ -221,9 +208,6 @@ Friend Module ModSecret
         End Try
     End Function
 
-    ''' <summary>
-    ''' 为 raw.githubusercontent.com 地址生成 jsDelivr 备用地址，其他地址返回 Nothing。
-    ''' </summary>
     Private Function UpdateGetBackupUrl(Url As String) As String
         Const RawPrefix As String = "https://raw.githubusercontent.com/"
         If Not Url.StartsWithF(RawPrefix, True) Then Return Nothing
@@ -241,9 +225,6 @@ Friend Module ModSecret
             Encoding:=Encoding.UTF8, MaxBytes:=2 * 1024 * 1024)
     End Function
 
-    ''' <summary>
-    ''' 从 changelog.md 中筛出版本号位于 (CurrentVersion, LatestVersion] 的日志分节。
-    ''' </summary>
     Private Function UpdateExtractChangelog(ChangelogText As String, CurrentVersion As Version, LatestVersion As Version) As String
         If String.IsNullOrWhiteSpace(ChangelogText) Then Return ""
         Dim NormalizedText = ChangelogText.Replace(vbCrLf, vbLf).Replace(vbCr, vbLf)
@@ -378,7 +359,7 @@ Friend Module ModSecret
     End Sub
 
     Friend Function DownloadLatestPCL(TargetBuildType As BuildTypes, LoaderToSyncProgress As LoaderBase) As String
-        '注意：如果要自行实现这个功能，请换用另一个文件路径，以免与官方版本冲突
+
         Return $"{Paths.AppDataThenName}UpdateBase.{TargetBuildType}.exe"
     End Function
 
@@ -386,14 +367,10 @@ Friend Module ModSecret
 
 #Region "联网配置"
 
-    ''' <summary>
-    ''' 联网获取的配置信息。
-    ''' 若获取失败或仍在获取中，可能为 Nothing。
-    ''' </summary>
     Public ServerConfig As JObject
 
     Public ServerLoader As New LoaderTask(Of Integer, Integer)("PCL 配置更新", Sub() Logger.Info("该版本中不包含更新通知功能……"), Priority:=ThreadPriority.BelowNormal) With
-        {.ReloadTimeout = 1000 * 60 * 60} '超时 1 小时
+        {.ReloadTimeout = 1000 * 60 * 60}
 
 #End Region
 
@@ -405,9 +382,6 @@ Friend Module ModSecret
         End Get
     End Property
 
-    ''' <summary>
-    ''' 获取设备识别码。
-    ''' </summary>
     Friend Function GetIdentify() As String
         Return "0000-0000-0000-0000"
     End Function

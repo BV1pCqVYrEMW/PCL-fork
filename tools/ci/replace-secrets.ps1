@@ -9,7 +9,6 @@ $commitSha = $env:COMMIT_SHA
 $path = "Plain Craft Launcher 2\Modules\ModSecret.vb"
 $text = Get-Content $path -Raw -Encoding UTF8
 $text = $text -replace 'Public OAuthClientId As String = If\(Environment\.GetEnvironmentVariable\("PCL_MS_CLIENT_ID"\), "[^"]*"\)', ('Public OAuthClientId As String = If(Environment.GetEnvironmentVariable("PCL_MS_CLIENT_ID"), "' + $cid + '")')
-# CurseForge API Key 属于敏感凭据，禁止编译进公开发布的二进制；仅在运行时通过 PCL_CURSEFORGE_API_KEY 环境变量注入
 $text = $text -replace 'Public CurseForgeAPIKey As String = If\(Environment\.GetEnvironmentVariable\("PCL_CURSEFORGE_API_KEY"\), "[^"]*"\)', 'Public CurseForgeAPIKey As String = If(Environment.GetEnvironmentVariable("PCL_CURSEFORGE_API_KEY"), "")'
 [IO.File]::WriteAllText((Resolve-Path $path), $text, (New-Object Text.UTF8Encoding($false)))
 

@@ -10,7 +10,6 @@ Imports System.Text
 Imports System.Threading
 Imports System.Threading.Tasks
 
-''' <summary>Fork 实验室：共享下载缓存统计。</summary>
 Public Class ForkDownloadCacheStats
     Public Property Root As String = ""
     Public Property BlobCount As Integer = 0
@@ -18,7 +17,6 @@ Public Class ForkDownloadCacheStats
     Public Property TotalBytes As Long = 0
 End Class
 
-''' <summary>Fork 实验室：下载调度任务。</summary>
 Public Class ForkDownloadTask
     Public Property Id As String = ""
     Public Property Url As String = ""
@@ -34,7 +32,6 @@ Public Class ForkDownloadTask
     Public Property Bytes As Long = 0
 End Class
 
-''' <summary>Fork 实验室：下载调度批处理结果。</summary>
 Public Class ForkDownloadBatchResult
     Public Property Success As Boolean = True
     Public Property Total As Integer = 0
@@ -46,18 +43,12 @@ Public Class ForkDownloadBatchResult
     Public Property Tasks As New List(Of ForkDownloadTask)
 End Class
 
-''' <summary>
-''' Fork 实验室：下载调度与共享缓存。
-''' 共享缓存按校验哈希（或 URL）索引、按内容 SHA256 存储，下载前命中则直接复用；
-''' 调度器支持优先级、并发上限、失败重试与同内容请求合并。
-''' </summary>
 Public Module ForkDownload
 
     Private ReadOnly ForkDownloadHashChars As String = "0123456789abcdef"
     Private ReadOnly ForkDownloadSync As New Object()
     Private Const ForkDownloadMaxCacheBytes As Long = 2L * 1024 * 1024 * 1024
 
-    ''' <summary>获取 PCL 共享缓存目录。BaseCacheDirectory 为空时使用本地应用数据目录。</summary>
     Public Function ForkDownloadSharedCacheRoot(Optional BaseCacheDirectory As String = Nothing) As String
         If Not String.IsNullOrWhiteSpace(BaseCacheDirectory) Then
             Return Path.Combine(BaseCacheDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), "ForkSharedCache")
@@ -67,7 +58,6 @@ Public Module ForkDownload
         Return Path.Combine(Base, "PCL", "Fork", "SharedCache")
     End Function
 
-    ''' <summary>规范化并校验 MD5/SHA1/SHA256/SHA512 哈希文本，无效时返回空字符串。</summary>
     Public Function ForkDownloadNormalizeHash(HashText As String) As String
         Dim Raw = If(HashText, "").Trim().ToLowerInvariant()
         If Raw.Length <> 32 AndAlso Raw.Length <> 40 AndAlso Raw.Length <> 64 AndAlso Raw.Length <> 128 Then Return ""
@@ -85,7 +75,6 @@ Public Module ForkDownload
         Return Builder.ToString()
     End Function
 
-    ''' <summary>计算文件哈希（按期望长度自动选择 MD5/SHA1/SHA256/SHA512）。</summary>
     Public Function ForkDownloadComputeHash(FilePath As String, HashLength As Integer) As String
         If Not File.Exists(FilePath) Then Return ""
         Try
@@ -123,7 +112,6 @@ Public Module ForkDownload
         End Using
     End Function
 
-    ''' <summary>共享缓存键：优先按校验哈希归并，其次按 URL 归并。</summary>
     Public Function ForkDownloadCacheKey(Url As String, ExpectedHash As String) As String
         Dim Hash = ForkDownloadNormalizeHash(ExpectedHash)
         If Hash.Length > 0 Then Return "hash:" & Hash
@@ -139,7 +127,6 @@ Public Module ForkDownload
         Return Path.Combine(CacheRoot, "index", ForkDownloadSha256Text(Key) & ".txt")
     End Function
 
-    ''' <summary>按最近使用时间淘汰共享缓存，确保 Blob 总大小不超过上限。</summary>
     Private Sub ForkDownloadCacheTrim(Root As String, ProtectPath As String)
         Try
             Dim BlobDir = Path.Combine(Root, "blobs")
@@ -161,7 +148,6 @@ Public Module ForkDownload
         End Try
     End Sub
 
-    ''' <summary>清理共享缓存中的全部 Blob 与索引，返回释放的字节数。</summary>
     Public Function ForkDownloadCacheClear(CacheRoot As String) As Long
         Dim Root = If(String.IsNullOrWhiteSpace(CacheRoot), ForkDownloadSharedCacheRoot(), CacheRoot)
         Dim Removed As Long = 0
@@ -182,7 +168,6 @@ Public Module ForkDownload
         Return Removed
     End Function
 
-    ''' <summary>统计共享缓存占用。</summary>
     Public Function ForkDownloadGetCacheStats(CacheRoot As String) As ForkDownloadCacheStats
         Dim Root = If(String.IsNullOrWhiteSpace(CacheRoot), ForkDownloadSharedCacheRoot(), CacheRoot)
         Dim Stats As New ForkDownloadCacheStats With {.Root = Root}
@@ -206,7 +191,6 @@ Public Module ForkDownload
         Return Stats
     End Function
 
-    ''' <summary>查询共享缓存：命中时返回已校验的 Blob 路径，否则返回 Nothing。</summary>
     Public Function ForkDownloadCacheTryGet(CacheRoot As String, ExpectedHash As String, Optional Url As String = Nothing) As String
         Dim Root = If(String.IsNullOrWhiteSpace(CacheRoot), ForkDownloadSharedCacheRoot(), CacheRoot)
         Dim Key = ForkDownloadCacheKey(Url, ExpectedHash)
@@ -221,7 +205,7 @@ Public Module ForkDownload
                 ForkDownloadTryDelete(IndexPath)
                 Return Nothing
             End If
-            ' 内容寻址完整性校验
+
             If Not String.Equals(ForkDownloadComputeHash(BlobPath, 64), BlobSha, StringComparison.OrdinalIgnoreCase) Then
                 ForkDownloadTryDelete(IndexPath)
                 Return Nothing
@@ -240,7 +224,6 @@ Public Module ForkDownload
         End Try
     End Function
 
-    ''' <summary>将已下载并校验通过的文件写入共享缓存，返回 Blob 路径；校验失败返回 Nothing。</summary>
     Public Function ForkDownloadCacheStore(CacheRoot As String, SourceFile As String, ExpectedHash As String, Optional Url As String = Nothing) As String
         If Not File.Exists(SourceFile) Then Return Nothing
         Dim Root = If(String.IsNullOrWhiteSpace(CacheRoot), ForkDownloadSharedCacheRoot(), CacheRoot)
@@ -321,7 +304,6 @@ Public Module ForkDownload
         Return DestFile
     End Function
 
-    ''' <summary>运行下载批处理：按优先级调度、限制并发、重试失败并使用共享缓存去重。</summary>
     Public Function ForkDownloadRunBatch(Tasks As IEnumerable(Of ForkDownloadTask),
                                          Optional MaxConcurrency As Integer = 4,
                                          Optional CacheRoot As String = Nothing,
@@ -344,7 +326,6 @@ Public Module ForkDownload
         End Try
         Dim Concurrency = Math.Max(1, Math.Min(MaxConcurrency, 64))
 
-        ' 按缓存键分组以合并同内容/同 URL 请求；组内按最高优先级排序
         Dim Groups As New List(Of ForkDownloadGroup)
         Dim GroupMap As New Dictionary(Of String, ForkDownloadGroup)(StringComparer.Ordinal)
         Dim Order = 0
@@ -374,7 +355,7 @@ Public Module ForkDownload
                     Dim FirstTask = GroupTasks(0)
                     Dim BlobPath As String = ForkDownloadCacheTryGet(Root, FirstTask.ExpectedHash, FirstTask.Url)
                     If BlobPath IsNot Nothing Then
-                        ' 缓存命中：直接分发给组内全部目标
+
                         Dim CacheLength As Long = 0
                         CacheLength = ForkDownloadSafeLength(BlobPath)
                         For Each Item In GroupTasks
@@ -400,7 +381,6 @@ Public Module ForkDownload
                         Continue While
                     End If
 
-                    ' 网络获取（组内共享一次下载）
                     Dim MaxAttempts = Math.Max(1, GroupTasks.Max(Function(T) Math.Max(0, T.MaxRetries)) + 1)
                     Dim LastError As String = "下载失败"
                     Dim FetchedPath As String = Nothing

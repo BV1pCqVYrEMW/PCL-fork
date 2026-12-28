@@ -101,7 +101,6 @@
                                           ToolTip="根据安装的 Mod 量与电脑剩余内存动态调整为游戏分配的内存" />
                         <local:MyRadioBox Grid.Row="3" Text="自定义" x:Name="RadioRamType1" local:SettingService.Key="VersionRamType" local:SettingService.Value="1" Margin="0,0,20,0" />
                         <local:MySlider Grid.Row="3" Grid.Column="1" IsEnabled="False" x:Name="SliderRamCustom" local:SettingService.Key="VersionRamCustom" MaxValue="49" Value="13" />
-                        <!--<local:MyTextBox Grid.Row="2" Grid.Column="3" Width="100" VerticalAlignment="Center" Margin="30,0,0,0" Text="2048 MB" />-->
                     </Grid>
                     <Grid Margin="0,5,0,0">
                         <Grid.ColumnDefinitions>
@@ -168,7 +167,6 @@
                         </Grid.RowDefinitions>
                         <TextBlock Grid.Row="0" VerticalAlignment="Center" HorizontalAlignment="Left" Text="登录方式" Margin="0,0,25,0" />
                         <local:MyComboBox x:Name="ComboServerLogin" Grid.Row="0" Grid.ColumnSpan="2" Grid.Column="1">
-                            <!-- 本分支隐藏正版登录（Minecraft API 拒绝未审批的第三方应用注册），故前两项不显示 -->
                             <local:MyComboBoxItem Content="正版登录或离线登录" Visibility="Collapsed" />
                             <local:MyComboBoxItem Content="仅正版登录" Visibility="Collapsed" />
                             <local:MyComboBoxItem Content="仅离线登录" IsSelected="True" />

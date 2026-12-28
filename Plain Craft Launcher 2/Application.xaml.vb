@@ -3,23 +3,22 @@ Imports System.Windows.Threading
 
 Public Class Application
 
-    '开始
     Private Sub Application_Startup(sender As Object, e As StartupEventArgs) Handles Me.Startup
-        'Fork 实验室：无头 CLI 模式不初始化窗口与界面，直接输出结果并退出
+
         If e.Args.Length > 0 AndAlso (e.Args(0) = "--fork-cli" OrElse e.Args(0) = "--cli") Then
             Environment.Exit(ForkCliRun(e.Args, VersionBaseName, VersionCode))
         End If
         Try
-            '核心初始化
+
             MeloongCore.Main.Init("PCL")
             MeloongCore.Wpf.Main.Init()
-            If Not (e.Args.Contains("--update") OrElse e.Args.Contains("--gpu") OrElse e.Args.Contains("--memory")) Then '若是通过命令行调用，则不检查单例、不轮换日志（#9137）
+            If Not (e.Args.Contains("--update") OrElse e.Args.Contains("--gpu") OrElse e.Args.Contains("--memory")) Then
                 WaitingMutex(e)
                 Logger.Instance = New PclLogger With {.logFolder = Paths.BaseThenName, .MinLevel = If(ModeDebug, LogLevel.Trace, LogLevel.Info)}
             End If
-            '提升主线程优先级
+
             Thread.CurrentThread.Priority = ThreadPriority.Highest
-            '执行开发版测试
+
             If BuildType = BuildTypes.Debug Then
                 Try
                     ModDevelop.Start()
@@ -27,27 +26,27 @@ Public Class Application
                     Logger.Error(ex, "开发者模式测试出错", LogBehavior.Alert)
                 End Try
             End If
-            '检查 .NET Framework 版本
+
             Try
                 If CInt(RegistryUtils.TryRead("HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full", "Release", 999999)) < 528040 Then OldEnvironmentAssert()
             Catch ex As Exception
                 Logger.Warn(ex, "检查 .NET Framework 版本失败")
             End Try
-            '修复 WPF 字体加载（#3467）
+
             Try
                 Dim _unused As New FormattedText("", Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Fonts.SystemTypefaces.First, 96, New MyColor, DPI)
             Catch ex As UriFormatException
                 Environment.SetEnvironmentVariable("windir", Environment.GetEnvironmentVariable("SystemRoot"), EnvironmentVariableTarget.User)
                 Dim _unused As New FormattedText("", Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Fonts.SystemTypefaces.First, 96, New MyColor, DPI)
             End Try
-            '检查参数调用
+
             If e.Args.Length > 0 Then
                 If e.Args(0) = "--update" Then
-                    '自动更新
+
                     UpdateReplace(e.Args(1), e.Args(2).Trim(""""), e.Args(3).Trim(""""), e.Args(4))
                     Environment.Exit(ProcessReturnValues.TaskDone)
                 ElseIf e.Args(0) = "--gpu" Then
-                    '调整显卡设置
+
                     Try
                         SetGPUPreference(e.Args(1).Trim(""""))
                         Environment.Exit(ProcessReturnValues.TaskDone)
@@ -55,7 +54,7 @@ Public Class Application
                         Environment.Exit(ProcessReturnValues.Fail)
                     End Try
                 ElseIf e.Args(0) = "--memory" Then
-                    '内存优化
+
                     Dim Ram = My.Computer.Info.AvailablePhysicalMemory
                     Try
                         PageOtherTest.MemoryOptimizeInternal(False)
@@ -63,14 +62,14 @@ Public Class Application
                         MsgBox(ex.Message, MsgBoxStyle.Critical, "内存优化失败")
                         Environment.Exit(-1)
                     End Try
-                    If My.Computer.Info.AvailablePhysicalMemory < Ram Then '避免 ULong 相减出现负数
+                    If My.Computer.Info.AvailablePhysicalMemory < Ram Then
                         Environment.Exit(0)
                     Else
-                        Environment.Exit((My.Computer.Info.AvailablePhysicalMemory - Ram) / 1024) '返回清理的内存量（K）
+                        Environment.Exit((My.Computer.Info.AvailablePhysicalMemory - Ram) / 1024)
                     End If
                 End If
             End If
-            '初始化文件结构
+
             Try
                 DirectoryUtils.Create(Paths.Base & "PCL\Pictures\")
                 DirectoryUtils.Create(Paths.Base & "PCL\Musics\")
@@ -99,23 +98,23 @@ RetryCacheCheck:
             End Try
             DirectoryUtils.Create(PathTemp & "Cache\")
             DirectoryUtils.Create(Paths.AppDataThenName)
-            '设置 ToolTipService 默认值
+
             ToolTipService.InitialShowDelayProperty.OverrideMetadata(GetType(DependencyObject), New FrameworkPropertyMetadata(100))
-            '设置网络配置默认值
+
             ServicePointManager.Expect100Continue = False
             ServicePointManager.DefaultConnectionLimit = 10000
             ServicePointManager.UseNagleAlgorithm = False
             ServicePointManager.EnableDnsRoundRobin = True
             ServicePointManager.ReusePort = True
-            If Environment.OSVersion.Version < New Version(6, 2) Then 'Windows 7 回退（#8519）
+            If Environment.OSVersion.Version < New Version(6, 2) Then
                 ServicePointManager.SecurityProtocol = SecurityProtocolType.Ssl3 Or SecurityProtocolType.Tls Or SecurityProtocolType.Tls11 Or SecurityProtocolType.Tls12
             End If
-            '设置初始窗口
+
             If Settings.Get(Of Boolean)("UiLauncherLogo") Then
                 FrmStart = New SplashScreen("Images\icon.ico")
                 FrmStart.Show(False, True)
             End If
-            '基础信息
+
             Logger.Info($"程序版本：{VersionDisplay} ({VersionCode}{If(CommitHash = "", "", $"，#{CommitHash}")})")
             If BuildType = BuildTypes.Snapshot Then
                 Logger.Info($"识别码：{Identify}{If(ThemeCheckOne(9), "，已解锁反馈主题", "，未解锁反馈主题")}")
@@ -125,7 +124,7 @@ RetryCacheCheck:
             Logger.Info($"程序路径：{PathExe}")
             Logger.Info($"系统编码：{Encoding.Default.HeaderName} ({Encoding.Default.CodePage}, GBK={IsGBKEncoding})")
             Logger.Info($"管理员权限：{WindowsUtils.HasAdminRole()}")
-            '检测异常环境
+
             If Paths.Base.Contains(Path.GetTempPath()) OrElse Paths.Base.Contains("AppData\Local\Temp\") Then
                 MyMsgBox("请将 PCL 从压缩包中解压后再使用！" & vbCrLf & "如果不会解压，可以在网上寻找教程。", "需要解压！", "我知道了", IsWarn:=True, ForceWait:=True)
                 FormMain.EndProgramForce(ProcessReturnValues.Cancel)
@@ -134,7 +133,7 @@ RetryCacheCheck:
                 MyMsgBox("PCL 和新版 Minecraft 均不再支持 32 位系统，请重装为 64 位系统后再进行游戏！", "环境警告", "我知道了", IsWarn:=True, ForceWait:=True)
                 FormMain.EndProgramForce(ProcessReturnValues.Cancel)
             End If
-            '计时
+
             Logger.Info($"第一阶段加载用时：{GetTimeMs() - ApplicationStartTick} ms")
             ApplicationStartTick = GetTimeMs()
             AniControlEnabled += 1
@@ -148,10 +147,7 @@ RetryCacheCheck:
             FormMain.EndProgramForce(ProcessReturnValues.Exception)
         End Try
     End Sub
-    ''' <summary>
-    ''' 要求程序以单例运行。
-    ''' 如果已在运行，则将其窗口拖出来并播放提示音，然后结束当前进程。
-    ''' </summary>
+
     Private Shared Sub WaitingMutex(e As StartupEventArgs)
         If BuildType = BuildTypes.Debug Then Return
         Try
@@ -159,19 +155,19 @@ RetryCacheCheck:
             PclMutex = New Mutex(True, "PCL_SingletonMutex", MutexCreatedNew)
             If MutexCreatedNew Then Return
             Logger.Warn("已有一个 PCL 实例正在运行")
-            '等待已有的 PCL 退出
+
             If e.Args.Length > 0 AndAlso e.Args(0) = "--wait" Then
                 Try
-                    If PclMutex.WaitOne(10000) Then Return '等待至多 10 秒
+                    If PclMutex.WaitOne(10000) Then Return
                 Catch Ignored As AbandonedMutexException
-                    Return '已有实例异常退出，继续启动
+                    Return
                 End Try
             End If
-            '将已有的 PCL 窗口拖出来
+
             Dim WindowHwnd As IntPtr = FindWindow(Nothing, "Plain Craft Launcher　")
             If WindowHwnd = IntPtr.Zero Then WindowHwnd = FindWindow(Nothing, "Plain Craft Launcher 2　")
             If WindowHwnd <> IntPtr.Zero Then ShowWindowToTop(WindowHwnd)
-            '播放提示音并退出
+
             Beep()
             Environment.[Exit](ProcessReturnValues.Cancel)
         Catch ex As Exception
@@ -180,15 +176,13 @@ RetryCacheCheck:
     End Sub
     Private Shared PclMutex As Mutex
 
-    '结束
     Private Sub Application_SessionEnding(sender As Object, e As SessionEndingCancelEventArgs) Handles Me.SessionEnding
         FrmMain?.EndProgram(False)
     End Sub
 
-    '异常
     Private Sub Application_DispatcherUnhandledException(sender As Object, e As DispatcherUnhandledExceptionEventArgs) Handles Me.DispatcherUnhandledException
         On Error Resume Next
-        '触发页面的 Dispatcher
+
         If FrmMain?.PageLeft IsNot Nothing AndAlso TypeOf FrmMain.PageLeft Is IDispatcherUnhandledException Then
             CType(FrmMain.PageLeft, IDispatcherUnhandledException).DispatcherUnhandledException(sender, e)
             If e.Handled Then Return
@@ -197,13 +191,13 @@ RetryCacheCheck:
             CType(FrmMain.PageRight, IDispatcherUnhandledException).DispatcherUnhandledException(sender, e)
             If e.Handled Then Return
         End If
-        '正常处理
+
         e.Handled = True
         If IsProgramEnding Then Return
         FeedbackInfo()
         Dim Detail As String = e.Exception.GetDisplay(True)
         If Detail.Contains("System.Windows.Threading.Dispatcher.Invoke") OrElse Detail.Contains("MS.Internal.AppModel.ITaskbarList.HrInit") OrElse Detail.Contains("未能加载文件或程序集") OrElse
-           Detail.Contains(".NET Framework") Then ' “自动错误判断” 的结果分析
+           Detail.Contains(".NET Framework") Then
             OldEnvironmentAssert(e.Exception)
         Else
             Logger.Error(e.Exception, "程序出现未知错误", LogBehavior.AlertThenCrash)
@@ -218,10 +212,9 @@ RetryCacheCheck:
         End If
     End Sub
 
-    '动态 DLL 加载
-    Private Sub New() '这里必须尽早调用，且不能使用任何库，否则加载 MeloongCore 就会导致崩溃
+    Private Sub New()
         Static Prefixes As String() = {"NAudio", "Newtonsoft.Json", "Ookii.Dialogs.Wpf", "Imazen.WebP", "CacheCow.Common", "CacheCow.Client.FileStore", "CacheCow.Client", "ThrottleDebounce", "System.Net.Http.Formatting", "Microsoft.Win32.Registry", "PCLCS", "MeloongCore.Wpf", "MeloongCore"}
-        Static LoadedAssemblies As New ConcurrentDictionary(Of String, Lazy(Of Assembly))(StringComparer.Ordinal) '缓存
+        Static LoadedAssemblies As New ConcurrentDictionary(Of String, Lazy(Of Assembly))(StringComparer.Ordinal)
         AddHandler AppDomain.CurrentDomain.AssemblyResolve,
         Function(sender As Object, Args As ResolveEventArgs) As Assembly
             Dim Prefix As String = Prefixes.FirstOrDefault(Function(p) Args.Name.StartsWith(p, StringComparison.Ordinal))
@@ -229,34 +222,33 @@ RetryCacheCheck:
             Dim LazyAssembly = LoadedAssemblies.GetOrAdd(Prefix, Function(p) New Lazy(Of Assembly)(
             Function()
                 Dim LoadedAssembly = Assembly.Load(DirectCast(My.Resources.ResourceManager.GetObject(p), Byte()))
-                If p = "Imazen.WebP" Then ExtractLibwebp() 'WebP 特判
+                If p = "Imazen.WebP" Then ExtractLibwebp()
                 Return LoadedAssembly
             End Function, LazyThreadSafetyMode.ExecutionAndPublication))
             Return LazyAssembly.Value
         End Function
     End Sub
-    Private Shared Sub ExtractLibwebp() '这个方法会调用 ModBase，进而调用 MeloongCore，所以不能放在 New 里
+    Private Shared Sub ExtractLibwebp()
         SetDllDirectory(PathUtils.RemoveSlashSuffix(PathPure.Value))
         Try
             ExtractResources(PathPure.Value & "libwebp.dll", "libwebp64")
         Catch ex As Exception
-            Logger.Warn(ex, "写入 libwebp.dll 失败") '防止同时加载多个图片时，同时写入文件导致文件占用，进而导致崩溃
+            Logger.Warn(ex, "写入 libwebp.dll 失败")
         End Try
     End Sub
     Private Declare Function SetDllDirectory Lib "kernel32" Alias "SetDllDirectoryA" (lpPathName As String) As Boolean
 
-    '控件模板事件
     Private Sub MyIconButton_Click(sender As Object, e As EventArgs)
         Select Case Settings.Get(Of McLoginType)("LoginType")
             Case McLoginType.Ms
-                '微软
+
                 Dim MsJson As JObject = Settings.Get(Of String)("LoginMsJson").DeserializeJson()
                 MsJson.Remove(sender.Tag)
                 Settings.Set("LoginMsJson", MsJson.ToString(Newtonsoft.Json.Formatting.None))
                 If FrmLoginMs.ComboAccounts.SelectedItem Is sender.Parent Then FrmLoginMs.ComboAccounts.SelectedIndex = 0
                 FrmLoginMs.ComboAccounts.Items.Remove(sender.Parent)
             Case McLoginType.Legacy
-                '离线
+
                 Dim Names As New List(Of String)
                 Names.AddRange(Settings.Get(Of String)("LoginLegacyName").ToString.Split("¨"))
                 Names.Remove(sender.Tag)
@@ -264,7 +256,7 @@ RetryCacheCheck:
                 FrmLoginLegacy.ComboName.ItemsSource = Names
                 FrmLoginLegacy.ComboName.Text = If(Names.Any, Names(0), "")
             Case Else
-                '第三方
+
                 Dim Token As String = Settings.Get(Of McLoginType)("LoginType").ToString()
                 Dim Dict As New Dictionary(Of String, String)
                 Dim Names As New List(Of String)

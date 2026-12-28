@@ -134,18 +134,18 @@
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="25" />
-                            <ColumnDefinition Width="Auto" /> <!--Logo-->
+                            <ColumnDefinition Width="Auto" /> 
                             <ColumnDefinition Width="13" />
-                            <ColumnDefinition Width="1*" /> <!--文本区 ↓↓-->
-                            <ColumnDefinition Width="Auto" /> <!--按钮 1-->
-                            <ColumnDefinition Width="Auto" /> <!--按钮 2-->
+                            <ColumnDefinition Width="1*" /> 
+                            <ColumnDefinition Width="Auto" /> 
+                            <ColumnDefinition Width="Auto" /> 
                             <ColumnDefinition Width="25" />
                         </Grid.ColumnDefinitions>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="21" />
-                            <RowDefinition Height="Auto" /> <!--标题栏-->
-                            <RowDefinition Height="Auto" /> <!--文本区-->
-                            <RowDefinition Height="Auto" /> <!--按钮-->
+                            <RowDefinition Height="Auto" /> 
+                            <RowDefinition Height="Auto" /> 
+                            <RowDefinition Height="Auto" /> 
                             <RowDefinition Height="21" />
                         </Grid.RowDefinitions>
                         <Path Grid.Column="1" Grid.Row="1" Height="28" Width="28" x:Name="ImgFinishLogo"

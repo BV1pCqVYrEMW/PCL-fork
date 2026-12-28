@@ -8,7 +8,6 @@ Imports System.Text.RegularExpressions
 Imports Newtonsoft.Json
 Imports Newtonsoft.Json.Linq
 
-''' <summary>Fork 实验室：单条本地诊断结论（所有文本均已脱敏）。</summary>
 Public Class ForkDiagnosisFinding
     Public Property Code As String = ""
     Public Property Severity As String = "info"
@@ -31,7 +30,6 @@ Public Class ForkDiagnosisFinding
     End Function
 End Class
 
-''' <summary>Fork 实验室：隐私优先的本地智能诊断报告。</summary>
 Public Class ForkDiagnosisReport
     Public Property InstanceName As String = ""
     Public Property Status As String = "healthy"
@@ -107,10 +105,6 @@ Public Class ForkDiagnosisReport
     End Function
 End Class
 
-''' <summary>
-''' Fork 实验室：隐私优先本地智能诊断。
-''' 只读取本机实例文件与日志，不联网、不上传；输出的全部字段、证据与摘要都会强制脱敏。
-''' </summary>
 Public Module ForkDiagnose
 
     Private Const ForkDiagMaxLogBytes As Long = 512 * 1024
@@ -158,7 +152,6 @@ Public Module ForkDiagnose
             .Suggestion = "查看崩溃报告中的具体 Mod 名称，先更新或移除异常 Mod；可执行智能急救隔离损坏文件。"}
     }
 
-    ''' <summary>脱敏文本：移除本机路径、用户名、主机名、邮箱、IP、UUID、令牌等敏感信息。</summary>
     Public Function ForkDiagnoseRedact(Text As String, Optional ByRef RedactionCount As Integer = 0) As String
         Dim Count = 0
         If String.IsNullOrEmpty(Text) Then
@@ -167,7 +160,7 @@ Public Module ForkDiagnose
         End If
         Dim Result = Text
         Try
-            ' 1) 凭据与令牌：先处理整行 Cookie / Authorization 头，再处理键值、命令行参数与认证方案
+
             Result = Regex.Replace(Result, "(?im)^([ \t]*(?:set-cookie|cookie|proxy-authorization|authorization)[ \t]*:[ \t]*)(.+)$", Function(M)
                 If M.Groups(2).Value.Trim().StartsWith("<已脱敏>", StringComparison.Ordinal) Then Return M.Value
                 Count += 1
@@ -195,7 +188,7 @@ Public Module ForkDiagnose
                 Count += 1
                 Return M.Groups(1).Value & M.Groups(2).Value & M.Groups(3).Value & "<已脱敏>"
             End Function)
-            ' 1b) 常见的无键名裸令牌（JWT / GitHub 令牌）
+
             Result = Regex.Replace(Result, "\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}", Function(M)
                 Count += 1
                 Return "<令牌>"
@@ -204,18 +197,17 @@ Public Module ForkDiagnose
                 Count += 1
                 Return "<令牌>"
             End Function)
-            ' 2) 邮箱
-            ' 使用有界量词与负向后顾，避免在无 @ 的超长字符串上发生 O(n²) 回溯
+
             Result = Regex.Replace(Result, "(?<![A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9.\-]{1,253}\.[A-Za-z]{2,24}", Function(M)
                 Count += 1
                 Return "<邮箱>"
             End Function)
-            ' 3) UUID
+
             Result = Regex.Replace(Result, "(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", Function(M)
                 Count += 1
                 Return "<UUID>"
             End Function)
-            ' 4) 本机路径（Windows / UNC / 类 Unix 用户目录）
+
             Result = Regex.Replace(Result, "(?i)\b[A-Z]:\\(?:[^\\/:*?""<>|\r\n]+\\)*[^\\/:*?""<>|\r\n]*", Function(M)
                 Count += 1
                 Return "<本机路径>"
@@ -228,7 +220,7 @@ Public Module ForkDiagnose
                 Count += 1
                 Return "<本机路径>"
             End Function)
-            ' 5) 用户名、主机名（在路径脱敏后执行，避免误伤的剩余字面量）
+
             Dim UserName = Environment.UserName
             If Not String.IsNullOrWhiteSpace(UserName) AndAlso UserName.Length >= 3 Then
                 Result = Regex.Replace(Result, Regex.Escape(UserName), Function(M)
@@ -243,7 +235,7 @@ Public Module ForkDiagnose
                     Return "<主机名>"
                 End Function, RegexOptions.IgnoreCase)
             End If
-            ' 6) IPv4（校验每段 0~255，避免误伤普通版本号以外的内容）
+
             Result = Regex.Replace(Result, "\b(?:\d{1,3}\.){3}\d{1,3}\b", Function(M)
                 Dim Parts = M.Value.Split("."c)
                 For Each Part In Parts
@@ -253,7 +245,7 @@ Public Module ForkDiagnose
                 Count += 1
                 Return "<IP>"
             End Function)
-        ' 7) IPv6（要求完整 8 段或含 :: 压缩形式，避免误伤 12:34:56 时间戳）
+
             Result = Regex.Replace(Result, "(?i)(?<![0-9a-f:])\[?[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}(?:%[0-9a-z_.\-]+)?\]?(?![0-9a-f:])", Function(M)
                 Dim TokenText = M.Value.Trim("["c, "]"c)
                 Dim ZoneIndex = TokenText.IndexOf("%"c)
@@ -359,7 +351,6 @@ Public Module ForkDiagnose
         Findings.Add(Finding)
     End Sub
 
-    ''' <summary>执行隐私优先的本地智能诊断：只读文件、零联网、全字段脱敏。</summary>
     Public Function ForkDiagnoseInstance(InstanceDirectory As String, Optional GameDirectory As String = Nothing) As ForkDiagnosisReport
         Dim Report As New ForkDiagnosisReport With {
             .GeneratedAtUtc = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
@@ -375,7 +366,6 @@ Public Module ForkDiagnose
             Report.InstanceName = ForkDiagSanitize(Path.GetFileName(TrimmedInstance.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)), TotalRedactions)
             If String.IsNullOrWhiteSpace(Report.InstanceName) Then Report.InstanceName = "（未知实例）"
 
-            ' 1) 健康检查结论
             Dim Health = ForkHealthInspectInstance(TrimmedInstance, ActualGame)
             Report.HealthScore = Health.Score
             For Each Issue In Health.Issues
@@ -402,7 +392,6 @@ Public Module ForkDiagnose
                 })
             Next
 
-            ' 2) 日志与崩溃报告规则诊断
             Dim LogSource As String = ""
             Dim LogPath = ForkDiagFindLogFile(TrimmedInstance, ActualGame, LogSource)
             Dim LogText As String = ""
@@ -429,7 +418,7 @@ Public Module ForkDiagnose
                         If Matches.Count = 0 Then Continue For
                         MatchCount += Matches.Count
                         If EvidenceLine.Length = 0 Then
-                            ' 证据最终只截取 260 字符；先截取有界前缀再脱敏，避免超长单行触发脱敏正则的性能放大
+
                             Dim BoundedLine = If(Line.Length > ForkDiagMaxEvidenceSanitizeChars, Line.Substring(0, ForkDiagMaxEvidenceSanitizeChars), Line)
                             EvidenceLine = ForkDiagTruncate(ForkDiagSanitize(BoundedLine, TotalRedactions), 260)
                         End If
@@ -444,7 +433,6 @@ Public Module ForkDiagnose
                 Next
             End If
 
-            ' 3) Mod 依赖图结论
             Try
                 Dim ModsDir = Path.Combine(If(String.IsNullOrWhiteSpace(ActualGame), TrimmedInstance, ActualGame), "mods")
                 If Directory.Exists(ModsDir) Then
@@ -472,7 +460,6 @@ Public Module ForkDiagnose
                 })
             End Try
 
-            ' 4) 额外本地检查：配置文件可解析性、日志体积、最近崩溃报告
             Dim OptionsPath = Path.Combine(If(String.IsNullOrWhiteSpace(ActualGame), TrimmedInstance, ActualGame), "options.txt")
             If File.Exists(OptionsPath) Then
                 Try
@@ -505,7 +492,6 @@ Public Module ForkDiagnose
                 })
             End If
 
-            ' 5) 汇总状态
             Dim Errors = Findings.Where(Function(F) F.Severity = "error").Count()
             Dim Warnings = Findings.Where(Function(F) F.Severity = "warn").Count()
             If Errors > 0 Then
@@ -526,7 +512,6 @@ Public Module ForkDiagnose
             Report.Status = "critical"
         End Try
 
-        ' 统一二次脱敏，确保任何路径/变量拼入结论后也不会泄露
         For Each Item In Findings
             Item.Title = ForkDiagSanitize(Item.Title, TotalRedactions)
             Item.Evidence = ForkDiagSanitize(Item.Evidence, TotalRedactions)
@@ -563,7 +548,6 @@ Public Module ForkDiagnose
         Return List
     End Function
 
-    ''' <summary>批量诊断多个版本目录（每个子目录视为一个实例），全程离线。</summary>
     Public Function ForkDiagnoseScanVersions(VersionsDirectory As String, Optional GameDirectory As String = Nothing) As List(Of ForkDiagnosisReport)
         Dim Reports As New List(Of ForkDiagnosisReport)
         If String.IsNullOrWhiteSpace(VersionsDirectory) OrElse Not Directory.Exists(VersionsDirectory) Then Return Reports
@@ -577,7 +561,6 @@ Public Module ForkDiagnose
         Return Reports
     End Function
 
-    ''' <summary>导出脱敏后的诊断 JSON 到文件；调用方负责保证目录存在。</summary>
     Public Function ForkDiagnoseExportJson(Report As ForkDiagnosisReport, DestinationPath As String) As Boolean
         If Report Is Nothing OrElse String.IsNullOrWhiteSpace(DestinationPath) Then Return False
         Try

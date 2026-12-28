@@ -140,7 +140,6 @@ Module Program
             Dim After = ForkHealthInspectInstance(VerDir, GameDir)
             Check(After.ErrorCount = 0, "急救后不再存在错误级问题")
 
-            ' 安全模式
             WriteValidJar(Path.Combine(GameDir, "mods", "a.jar"))
             WriteValidJar(Path.Combine(GameDir, "mods", "b.jar"))
             Dim Safe = ForkHealthRescue(VerDir, GameDir, True)
@@ -148,7 +147,6 @@ Module Program
             Check(Directory.GetFiles(Path.Combine(GameDir, "mods"), "*.jar").Length = 0, "安全模式隔离全部 Mod")
             Check(Directory.GetFiles(Path.Combine(Safe.BackupDirectory, "safe-mode-mods"), "*.jar").Length = 3, "安全模式备份全部 Mod")
 
-            ' 损坏 JSON 与不存在目录
             File.WriteAllText(Path.Combine(VerDir, "demo.json"), "{broken", New UTF8Encoding(False))
             Dim BadJson = ForkHealthInspectInstance(VerDir, GameDir)
             Check(BadJson.Issues.Any(Function(I) I.Message.Contains("结构损坏")), "识别损坏版本 JSON")
@@ -188,11 +186,10 @@ Module Program
             Check(Ok.IsConsistent AndAlso Ok.TotalExpected = 7, "刚导出的清单校验一致")
             Check(Ok.Extra.Count = 0 AndAlso Ok.Missing.Count = 0 AndAlso Ok.Modified.Count = 0, "清单无差异")
 
-            ' 修改 Mod 内容
             File.WriteAllBytes(Path.Combine(GameDir, "mods", "foo.jar"), Encoding.UTF8.GetBytes("corrupted"))
-            ' 删除配置文件
+
             File.Delete(Path.Combine(GameDir, "config", "a.toml"))
-            ' 增加额外 Mod
+
             WriteValidJar(Path.Combine(GameDir, "mods", "extra.jar"), "fabric.mod.json")
             Dim Drift = ForkManifestVerify(Json, VerDir, GameDir)
             Check(Not Drift.IsConsistent, "内容漂移后清单校验不一致")
@@ -201,14 +198,12 @@ Module Program
             Check(Drift.Extra.Contains("mods/extra.jar"), "识别额外文件")
             Check(Drift.ToSummary().Contains("不一致"), "校验摘要给出不一致结论")
 
-            ' 路径穿越与非法 JSON
             Dim Traversal = "{""format"":""pcl-fork-instance-manifest"",""formatVersion"":1,""name"":""demo"",""versionFiles"":[],""gameFiles"":[{""path"":""../evil.txt"",""size"":0,""sha256"":""""}]}"
             Dim BadPath = ForkManifestVerify(Traversal, VerDir, GameDir)
             Check(BadPath.Errors.Any(Function(E) E.Contains("非法")), "拒绝路径穿越清单")
             Dim BadJson = ForkManifestVerify("{not-json", VerDir, GameDir)
             Check(BadJson.Errors.Any(Function(E) E.Contains("JSON")), "拒绝非法 JSON 清单")
 
-            ' 修复后重新导出并校验
             File.Delete(Path.Combine(GameDir, "mods", "extra.jar"))
             WriteValidJar(Path.Combine(GameDir, "mods", "foo.jar"), "fabric.mod.json")
             File.WriteAllText(Path.Combine(GameDir, "config", "a.toml"), "key=1", New UTF8Encoding(False))
@@ -417,7 +412,6 @@ Module Program
             Check(CliClear.Ok AndAlso CliClear.Result("removedBytes").Value(Of Long)() > 0, "CLI cache-clear 清理缓存")
             Check(ForkDownloadGetCacheStats(CacheRoot).BlobCount = 0, "清理后缓存 Blob 归零")
 
-            ' 优先级调度：高优先级任务先获取
             Dim PriorityCache = Path.Combine(Root, "cache-priority")
             Dim Order As New List(Of String)
             Dim PrioTasks As ForkDownloadTask() = {
@@ -433,7 +427,6 @@ Module Program
                 End Function, 0)
             Check(PrioResult.Success AndAlso Order.Count = 2 AndAlso Order(0).EndsWith("/b"), "高优先级任务先被调度")
 
-            ' 合并同内容请求、失败重试、缓存复用
             Dim SchedulerCache = Path.Combine(Root, "cache-sched")
             Dim OutDir = Path.Combine(Root, "out")
             Dim Calls As New Dictionary(Of String, Integer)
@@ -471,7 +464,6 @@ Module Program
             Check(File.ReadAllText(Path.Combine(OutDir, "a1.bin")) = "alpha" AndAlso File.ReadAllText(Path.Combine(OutDir, "a2.bin")) = "alpha", "同内容任务写入全部目标文件")
             Check(File.ReadAllText(Path.Combine(OutDir, "c1.bin")) = "gamma", "重试成功的目标文件内容正确")
 
-            ' 清空输出后再跑：应全部命中共享缓存，不发起任何获取
             Directory.Delete(OutDir, True)
             Dim Res2 = ForkDownloadRunBatch(Tasks.Where(Function(T) T.Id <> "missing").ToList(), 2, SchedulerCache,
                 Function(U As String) As String
@@ -526,7 +518,6 @@ Module Program
             Dim CliDeactivate = ForkCliExecute("theme", {"deactivate", "--root", ThemeRoot}, "3.00.1.0", 430)
             Check(CliDeactivate.Ok AndAlso ForkThemeGetActivePack(ThemeRoot) Is Nothing, "CLI theme deactivate 恢复内置主题")
 
-            ' 实例与 Mod 夹具
             Dim GameDir = Path.Combine(Root, ".minecraft")
             Dim VerDir = CreateDemoInstance(GameDir, "demo")
             Dim ModsDir = Path.Combine(Root, "mods")
@@ -537,7 +528,6 @@ Module Program
             Dim OutFile = Path.Combine(Root, "workflow-out", "wf-manifest.json")
             Directory.CreateDirectory(Path.GetDirectoryName(OutFile))
 
-            ' 声明式扩展 + 工作流
             Dim ExtDir = Path.Combine(ForkExtExtensionsDir(ThemeRoot), "demo")
             Directory.CreateDirectory(ExtDir)
             Dim ExtJson As JObject = JObject.Parse("{""id"":""demo.ext"",""name"":""演示扩展"",""version"":""1.2.3"",""apiVersion"":1,""enabled"":true,""description"":""测试用"",""hooks"":[""instance-ready""],""workflows"":[{""name"":""auto-health"",""steps"":[" &
@@ -578,7 +568,6 @@ Module Program
             Dim CliEnable = ForkCliExecute("extensions", {"enable", "demo.ext", "--root", ThemeRoot}, "3.00.1.0", 430)
             Check(CliEnable.Ok AndAlso ForkExtensionsList(ThemeRoot)(0).Enabled, "CLI extensions enable 重新启用扩展")
 
-            ' 直接运行工作流：条件失败 / 步骤失败 / 变量不存在
             Dim WfFile = Path.Combine(Root, "fail-workflow.json")
             File.WriteAllText(WfFile, "{""name"":""fail-flow"",""steps"":[{""id"":""missing"",""command"":""health"",""instance"":""{{instance}}""},{""id"":""never"",""command"":""version""}]}", New UTF8Encoding(False))
             Dim FailWf = ForkCliExecute("workflow-run", {WfFile, "--context", ContextPath}, "3.00.1.0", 430)
@@ -599,13 +588,11 @@ Module Program
             Dim ContinueWf = ForkCliExecute("workflow-run", {RetryFile}, "3.00.1.0", 430)
             Check(ContinueWf.Ok AndAlso ContinueWf.Result("steps")("ok")("ok").Value(Of Boolean)(), "continueOnError 步骤失败后继续执行")
 
-            ' 工作流目录列表
             Directory.CreateDirectory(ForkExtWorkflowsDir(ThemeRoot))
             File.WriteAllText(Path.Combine(ForkExtWorkflowsDir(ThemeRoot), "w1.json"), "{""name"":""wf1"",""steps"":[{""id"":""v"",""command"":""version""}]}", New UTF8Encoding(False))
             Dim WfList = ForkCliExecute("workflow-list", {"--root", ThemeRoot}, "3.00.1.0", 430)
             Check(WfList.Ok AndAlso WfList.Result("workflows").Count() = 1 AndAlso WfList.Result("workflows")(0)("valid").Value(Of Boolean)(), "CLI workflow-list 列出有效工作流")
 
-            ' 非法扩展：API 版本、钩子、重复 ID
             Dim BadExtDir1 = Path.Combine(ForkExtExtensionsDir(ThemeRoot), "bad1")
             Dim BadExtDir2 = Path.Combine(ForkExtExtensionsDir(ThemeRoot), "bad2")
             Directory.CreateDirectory(BadExtDir1)
@@ -630,7 +617,7 @@ Module Program
         Console.WriteLine("== 8. 隐私优先本地智能诊断 ==")
         Dim Root = NewTempDir()
         Try
-            ' 脱敏函数
+
             Dim RawText = "路径 C:\Users\alice\AppData\.minecraft\latest.log 邮箱 alice@example.com IP 192.168.1.50 UUID 123e4567-e89b-12d3-a456-426614174000 accessToken=abcd1234 Authorization: Bearer xyz.abc password: p@ss"
             Dim Count As Integer = 0
             Dim Redacted = ForkDiagnoseRedact(RawText, Count)
@@ -644,7 +631,6 @@ Module Program
             Dim RedactedAgain = ForkDiagnoseRedact(Redacted, Count2)
             Check(RedactedAgain = Redacted AndAlso Count2 = 0, "脱敏输出幂等且无残留敏感项")
 
-            ' 诊断夹具
             Dim GameDir = Path.Combine(Root, ".minecraft")
             Dim VerDir = CreateDemoInstance(GameDir, "demo")
             WriteValidJar(Path.Combine(GameDir, "mods", "good.jar"))
@@ -683,7 +669,6 @@ Module Program
             Check(Report.RedactionCount > 0, "报告记录脱敏命中次数")
             Check(Report.ToJson()("privacyMode").ToString() = "local-only" AndAlso Not Report.ToJson()("networkUsed").Value(Of Boolean)(), "报告 JSON 声明离线隐私模式")
 
-            ' CLI diagnose + 导出
             Dim ExportPath = Path.Combine(Root, "diag-out", "report.json")
             Dim Cli = ForkCliExecute("diagnose", {VerDir, "--game", GameDir, "--export", ExportPath}, "3.00.1.0", 430)
             Check(Not Cli.Ok AndAlso Cli.ExitCode = 1, "CLI diagnose 对严重问题返回退出码 1")
@@ -696,7 +681,6 @@ Module Program
             Check(Not ExportedText.Contains("C:\Users\alice") AndAlso Not ExportedText.Contains(GameDir) AndAlso Not ExportedText.Contains("alice@example.com"), "导出文件不包含敏感原始数据")
             Check(ForkDiagnoseExportJson(Nothing, ExportPath) = False, "导出空报告安全失败")
 
-            ' 健康实例与批量扫描
             Dim CleanRoot = Path.Combine(Root, "clean")
             Dim CleanGame = Path.Combine(CleanRoot, ".minecraft")
             Dim CleanVer = CreateDemoInstance(CleanGame, "clean")
@@ -707,7 +691,6 @@ Module Program
             Dim Scan = ForkCliExecute("diagnose-scan", {Path.Combine(CleanGame, "versions"), "--game", CleanGame}, "3.00.1.0", 430)
             Check(Scan.Ok AndAlso Scan.Result("count").Value(Of Integer)() = 1 AndAlso Scan.Result("privacyMode").ToString() = "local-only" AndAlso Scan.Result("reports").Count() = 1, "CLI diagnose-scan 批量诊断实例")
 
-            ' 工作流可调用诊断命令
             Dim WfPath = Path.Combine(Root, "diag-workflow.json")
             File.WriteAllText(WfPath, "{""name"":""diag-flow"",""steps"":[{""id"":""d"",""command"":""diagnose"",""instance"":""{{instance}}"",""game"":""{{game}}"",""continueOnError"":true},{""id"":""cap"",""command"":""capabilities""}]}", New UTF8Encoding(False))
             Dim Ctx As New JObject()

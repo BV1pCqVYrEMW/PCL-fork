@@ -1,9 +1,7 @@
 ﻿Public Class PageSetupSystem
 
-
     Private Sub PageSetupSystem_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
 
-        '重复加载部分
         PanBack.ScrollToHome()
 
         If BuildType = BuildTypes.Release Then
@@ -12,7 +10,6 @@
             PanDonate.Visibility = Visibility.Visible
         End If
 
-        '非重复加载部分
         Static IsLoaded As Boolean = False
         If IsLoaded Then Return
         IsLoaded = True
@@ -37,7 +34,6 @@
         Reload()
     End Sub
 
-    '滑动条
     Private Sub SliderLoad()
         SliderDownloadThread.GetHintText = Function(v) v + 1
         SliderDownloadSpeed.GetHintText =
@@ -64,17 +60,14 @@
         End If
     End Sub
 
-    '识别码入口
     Private Sub BtnSystemIdentify_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnSystemIdentify.Click
         PageOtherAbout.CopyIdentify()
     End Sub
 
-    '检查启动器更新
     Private Sub BtnSystemUpdate_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnSystemUpdate.Click
         UpdateCheckByButton()
     End Sub
 
-    'Fork 实验室：共享下载缓存管理
     Private Sub BtnSystemForkCache_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnSystemForkCache.Click
         Try
             Dim CacheRoot = ForkDownloadSharedCacheRoot()
@@ -100,8 +93,6 @@
         End Try
     End Sub
 
-
-    'Fork 实验室：主题包 / 声明式扩展 / 工作流目录
     Private Sub BtnSystemForkExt_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnSystemForkExt.Click
         Try
             Dim Root = ForkExtRoot()
@@ -121,12 +112,10 @@
         End Try
     End Sub
 
-    '调试模式
     Private Sub CheckDebugMode_Change() Handles CheckDebugMode.Change
         If AniControlEnabled = 0 Then Hint("部分调试信息将在刷新或启动器重启后切换显示！",, False)
     End Sub
 
-    '自动更新
     Private Sub ComboSystemActivity_SelectionChanged(sender As Object, e As SelectionChangedEventArgs) Handles ComboSystemActivity.SelectionChanged
         If AniControlEnabled <> 0 Then Return
         If ComboSystemActivity.SelectedIndex <> 2 Then Return

@@ -10,7 +10,6 @@ stage() { echo "==> $*"; }
 on_exit() {
   local code=$1
   if [ "$code" -eq 0 ]; then return 0; fi
-  # 只在本次 Actions 运行日志中输出诊断，不把日志或令牌推送到公开分支
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     {
       echo "## 发布失败诊断"
@@ -80,7 +79,6 @@ if [ ! -f "release_assets/Plain Craft Launcher 2_Debug.exe" ] || [ ! -f "release
   ls -la dist release_assets
   exit 1
 fi
-# GitHub Release 会将资产文件名中的空格转换为点；提前统一命名，确保 SHA256SUMS.txt 与实际资产名一致
 mv "release_assets/Plain Craft Launcher 2.exe" "release_assets/Plain.Craft.Launcher.2.exe"
 mv "release_assets/Plain Craft Launcher 2_Debug.exe" "release_assets/Plain.Craft.Launcher.2_Debug.exe"
 ls -lh release_assets
@@ -106,21 +104,17 @@ if [ -z "$CHANGES" ]; then CHANGES="- 例行更新"; fi
 printf '%s\n' "$CHANGES" > /tmp/changes.md
 RELEASE_COMMIT=$(git rev-parse HEAD)
 cat > /tmp/release_notes.md <<EOF
-## PCL-Fork ${VERSION}（正式版）
 基于 PCL 的第三方二次创作版本，**非官方作品**。原作者：龙腾猫跃（LTCat），请优先支持[官方版本](https://meloong.com/pcl)。
 
 对应提交：\`${RELEASE_COMMIT}\`
 构建工作流：Build #${GITHUB_RUN_ID}（https://github.com/${REPO}/actions/runs/${GITHUB_RUN_ID}）
 
-### 本版改动
 ${CHANGES}
 
-### 使用说明
 - 正版登录已隐藏（Minecraft API 对未审批应用返回 403），请使用离线登录或 authlib-injector 外置登录
 - 产物未做代码签名，启动时可能出现 SmartScreen 提示，属正常现象
 - Release 包为正式编译配置，Debug 包含调试信息
 
-### 免责声明
 本版本为正式发布版本，用户使用产生的所有后果由用户自身承担。
 EOF
 cat /tmp/release_notes.md

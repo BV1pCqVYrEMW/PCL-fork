@@ -1,6 +1,5 @@
 name: Build
 on:
-  # 网页 Actions 页面手动触发；可填写 release_tag 复用发布与更新清单流程
   workflow_dispatch:
     inputs:
       build_target:
@@ -16,7 +15,6 @@ on:
         description: '可选：发布标签（如 v3.00.1.0-fork）；留空则仅构建，不发布 Release'
         required: false
         type: string
-  # 推送 build-xxxx 仅构建；推送 v*-fork 或 release/v*-fork 分支自动构建、发布并更新 update.json
   push:
     tags:
       - 'build-*'

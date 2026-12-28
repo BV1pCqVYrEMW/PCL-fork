@@ -8,7 +8,6 @@ Imports System.Text.RegularExpressions
 Imports Newtonsoft.Json
 Imports Newtonsoft.Json.Linq
 
-''' <summary>Fork 实验室：主题包。</summary>
 Public Class ForkThemePack
     Public Property Name As String = ""
     Public Property Description As String = ""
@@ -23,7 +22,6 @@ Public Class ForkThemePack
     Public Property Errors As New List(Of String)
 End Class
 
-''' <summary>Fork 实验室：本地扩展（声明式插件）。</summary>
 Public Class ForkExtensionInfo
     Public Property Id As String = ""
     Public Property Name As String = ""
@@ -39,10 +37,6 @@ Public Class ForkExtensionInfo
     Public Property Errors As New List(Of String)
 End Class
 
-''' <summary>
-''' Fork 实验室：主题 / 插件 / 工作流扩展。
-''' 主题包与扩展均为声明式 JSON，不执行任意代码；工作流复用无头 CLI 命令并支持变量与条件步骤。
-''' </summary>
 Public Module ForkExtensibility
 
     Public Const ForkExtApiVersion As Integer = 1
@@ -68,7 +62,6 @@ Public Module ForkExtensibility
         Return ""
     End Function
 
-    ''' <summary>扩展根目录：默认本地应用数据下的 PCL\Fork。</summary>
     Public Function ForkExtRoot(Optional Root As String = Nothing) As String
         If Not String.IsNullOrWhiteSpace(Root) Then
             Return Root.Trim().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
@@ -140,7 +133,6 @@ Public Module ForkExtensibility
         Return Pack
     End Function
 
-    ''' <summary>列出主题包及其校验结果。</summary>
     Public Function ForkThemePackList(Optional Root As String = Nothing) As List(Of ForkThemePack)
         Dim Result As New List(Of ForkThemePack)
         Dim Dir = ForkExtThemesDir(Root)
@@ -154,7 +146,6 @@ Public Module ForkExtensibility
         Return Result
     End Function
 
-    ''' <summary>创建或覆盖主题包（声明式配色参数）。</summary>
     Public Function ForkThemePackCreate(Root As String, Name As String, Hue As Integer, Sat As Integer,
                                         Optional LightAdjust As Integer = 0, Optional TopbarDelta As Integer = 0,
                                         Optional Description As String = "", Optional Author As String = "") As String
@@ -194,7 +185,6 @@ Public Module ForkExtensibility
         End Try
     End Function
 
-    ''' <summary>激活主题包；空名称表示取消激活。</summary>
     Public Function ForkThemeSetActive(Root As String, Name As String) As Boolean
         Dim CleanName = If(Name, "").Trim()
         Dim Dir = ForkExtThemesDir(Root)
@@ -228,7 +218,6 @@ Public Module ForkExtensibility
 
 #Region "声明式扩展 / 插件"
 
-    ''' <summary>扫描并校验本地扩展目录。</summary>
     Public Function ForkExtensionsList(Optional Root As String = Nothing) As List(Of ForkExtensionInfo)
         Dim Result As New List(Of ForkExtensionInfo)
         Dim Dir = ForkExtExtensionsDir(Root)
@@ -311,7 +300,6 @@ Public Module ForkExtensibility
         Return Result
     End Function
 
-    ''' <summary>启用或禁用扩展（原地修改 extension.json 的 enabled 字段）。</summary>
     Public Function ForkExtensionSetEnabled(Root As String, Id As String, Enabled As Boolean) As Boolean
         Dim Item = ForkExtensionsList(Root).FirstOrDefault(Function(E) String.Equals(E.Id, Id, StringComparison.OrdinalIgnoreCase))
         If Item Is Nothing OrElse Not File.Exists(Item.ManifestPath) Then Return False
@@ -329,9 +317,8 @@ Public Module ForkExtensibility
         End Try
     End Function
 
-    ''' <summary>运行匹配某钩子的全部启用扩展工作流。</summary>
     Public Function ForkExtensionRunHook(Root As String, HookName As String, Context As JObject, AppVersion As String, AppVersionCode As Integer) As JObject
-        ' 同一线程调用链中禁止同一钩子重入，避免扩展工作流通过 extensions run-hook 循环/分支自引用导致结果指数放大
+
         Dim CleanHook = If(HookName, "").Trim().ToLowerInvariant()
         Dim HookKey = ForkExtRoot(Root).ToLowerInvariant() & "|" & CleanHook
         If _ForkExtActiveHooks Is Nothing Then _ForkExtActiveHooks = New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
@@ -521,7 +508,6 @@ Public Module ForkExtensibility
         Return False
     End Function
 
-    ''' <summary>执行工作流（声明式 CLI 步骤编排，支持变量替换、条件、步骤结果引用）。</summary>
     Public Function ForkWorkflowRun(Workflow As JObject, Context As JObject, AppVersion As String, AppVersionCode As Integer) As JObject
         Dim Name = If(Workflow?("name")?.ToString, "未命名工作流")
         Dim ResultObj As New JObject()
@@ -640,7 +626,6 @@ Public Module ForkExtensibility
         Return ResultObj
     End Function
 
-    ''' <summary>扫描本地工作流目录。</summary>
     Public Function ForkWorkflowScanFiles(Optional Root As String = Nothing) As JArray
         Dim Arr As New JArray()
         Dim Dir = ForkExtWorkflowsDir(Root)

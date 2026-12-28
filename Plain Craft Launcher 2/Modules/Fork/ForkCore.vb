@@ -6,9 +6,6 @@ Imports System.Security.Cryptography
 Imports System.Text
 Imports System.Text.RegularExpressions
 
-''' <summary>
-''' Fork 实验室的通用检查结果条目。
-''' </summary>
 Public Class ForkCheckItem
     Public Property Level As String
     Public Property Message As String
@@ -32,7 +29,6 @@ End Class
 
 Public Module ForkCore
 
-    ''' <summary>转义 JSON 字符串内容，避免手写清单时注入非法字符。</summary>
     Public Function ForkJsonEscape(Value As String) As String
         If Value Is Nothing Then Return ""
         Dim Builder As New StringBuilder()
@@ -63,7 +59,6 @@ Public Module ForkCore
         Return Builder.ToString()
     End Function
 
-    ''' <summary>带大小上限的 UTF-8 文本读取，避免超大外部文件占满内存。</summary>
     Public Function ForkReadTextFileBounded(FilePath As String, MaxBytes As Long, ByRef ErrorText As String) As String
         ErrorText = ""
         Try
@@ -83,7 +78,6 @@ Public Module ForkCore
         End Try
     End Function
 
-    ''' <summary>从版本号文本中解析四段式版本号，失败返回 Nothing。</summary>
     Public Function ForkTryParseVersion(Text As String) As Version
         If String.IsNullOrWhiteSpace(Text) Then Return Nothing
         Dim Match = Regex.Match(Text, "\d+(?:\.\d+){1,3}")
@@ -96,7 +90,6 @@ Public Module ForkCore
         End Try
     End Function
 
-    ''' <summary>将检查条目格式化为多行文本。</summary>
     Public Function ForkFormatChecks(Items As IEnumerable(Of ForkCheckItem)) As String
         If Items Is Nothing Then Return "（无检查结果）"
         Dim Lines As New List(Of String)
@@ -107,9 +100,6 @@ Public Module ForkCore
         Return String.Join(Environment.NewLine, Lines)
     End Function
 
-    '================ 1. 可信更新链 ================
-
-    ''' <summary>计算文件的 SHA256（小写十六进制），文件不存在返回空字符串。</summary>
     Public Function ForkComputeSha256(FilePath As String) As String
         If String.IsNullOrWhiteSpace(FilePath) OrElse Not File.Exists(FilePath) Then Return ""
         Try
@@ -128,7 +118,6 @@ Public Module ForkCore
         End Try
     End Function
 
-    ''' <summary>规范化 SHA256 文本；格式非法返回空字符串。</summary>
     Public Function ForkNormalizeSha256(Value As String) As String
         If String.IsNullOrWhiteSpace(Value) Then Return ""
         Dim Normalized = Value.Trim().ToLowerInvariant()
@@ -136,7 +125,6 @@ Public Module ForkCore
         Return ""
     End Function
 
-    ''' <summary>校验文件 SHA256 是否与清单一致。</summary>
     Public Function ForkVerifyFileSha256(FilePath As String, Expected As String) As Boolean
         Dim Target = ForkNormalizeSha256(Expected)
         If Target.Length = 0 Then Return False
@@ -145,7 +133,6 @@ Public Module ForkCore
         Return String.Equals(Actual, Target, StringComparison.OrdinalIgnoreCase)
     End Function
 
-    ''' <summary>校验 update.json 关键字段，兼容不含 sha256 的旧版清单。</summary>
     Public Function ForkValidateUpdateManifest(CurrentVersion As String, LatestVersion As String,
                                                VersionCode As Integer, ZipUrl As String, Channel As String,
                                                ReleaseSha256 As String, DebugSha256 As String) As List(Of ForkCheckItem)

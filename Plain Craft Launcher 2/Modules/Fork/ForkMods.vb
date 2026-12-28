@@ -7,7 +7,6 @@ Imports System.Text
 Imports System.Text.RegularExpressions
 Imports Newtonsoft.Json.Linq
 
-''' <summary>Mod 依赖声明。</summary>
 Public Class ForkModDependency
     Public Property ModId As String = ""
     Public Property VersionRange As String = ""
@@ -15,7 +14,6 @@ Public Class ForkModDependency
     Public Property Kind As String = "required"
 End Class
 
-''' <summary>单个 Mod 的元数据。</summary>
 Public Class ForkModInfo
     Public Property FileName As String = ""
     Public Property ModId As String = ""
@@ -27,7 +25,6 @@ Public Class ForkModInfo
     Public Property Breaks As New List(Of String)
 End Class
 
-''' <summary>Mod 依赖图与冲突预检结果。</summary>
 Public Class ForkModGraphResult
     Public Property Mods As New List(Of ForkModInfo)
     Public Property Issues As New List(Of ForkCheckItem)
@@ -76,7 +73,6 @@ End Class
 Public Module ForkMods
 
     Private ReadOnly ForkModsPlatformIds As String() = {"minecraft", "fabricloader", "fabric-loader", "quilt_loader", "quilt-loader", "forge", "neoforge", "java"}
-    Private Const ForkModsPlatformKind As String = "platform"
     Private Const ForkModsMaxMetaBytes As Long = 4L * 1024 * 1024
 
     Private Function ForkModsIsPlatform(ModId As String) As Boolean
@@ -248,7 +244,6 @@ Public Module ForkMods
         End Try
     End Function
 
-    ''' <summary>解析单个 Mod Jar 的元数据。</summary>
     Public Function ForkModsReadJar(JarPath As String) As ForkModInfo
         Dim Info As New ForkModInfo With {.FileName = Path.GetFileName(JarPath)}
         Try
@@ -278,7 +273,6 @@ Public Module ForkMods
         Return Parts
     End Function
 
-    ''' <summary>比较两个版本号：A 大于 B 返回正数，小于返回负数。</summary>
     Public Function ForkModsCompareVersion(A As String, B As String) As Integer
         Dim Left = ForkModsVersionParts(A)
         Dim Right = ForkModsVersionParts(B)
@@ -346,7 +340,6 @@ Public Module ForkMods
         Return ForkModsCompareVersion(Actual, Token) = 0
     End Function
 
-    ''' <summary>判断版本是否满足常见依赖范围表达式（Maven / Fabric / SemVer 简写）。</summary>
     Public Function ForkModsVersionSatisfies(Actual As String, Spec As String) As Boolean
         If String.IsNullOrWhiteSpace(Spec) Then Return True
         For Each OrPart In Spec.Split(New String() {"||"}, StringSplitOptions.RemoveEmptyEntries)
@@ -365,7 +358,6 @@ Public Module ForkMods
         Return False
     End Function
 
-    ''' <summary>分析 Mods 目录：解析依赖、检测重复 ID、缺失依赖、版本不满足、已知冲突与循环依赖。</summary>
     Public Function ForkModsAnalyze(ModsDirectory As String) As ForkModGraphResult
         Dim Result As New ForkModGraphResult()
         If String.IsNullOrWhiteSpace(ModsDirectory) OrElse Not Directory.Exists(ModsDirectory) Then
@@ -451,7 +443,6 @@ Public Module ForkMods
             Next
         Next
 
-        ' 拓扑排序：依赖在前
         Dim Nodes = ById.Keys.OrderBy(Function(Key) Key, StringComparer.OrdinalIgnoreCase).ToList()
         Dim Indegree As New Dictionary(Of String, Integer)(StringComparer.OrdinalIgnoreCase)
         Dim Edges As New Dictionary(Of String, List(Of String))(StringComparer.OrdinalIgnoreCase)
