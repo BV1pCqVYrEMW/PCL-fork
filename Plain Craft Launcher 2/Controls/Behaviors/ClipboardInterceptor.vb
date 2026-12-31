@@ -100,10 +100,10 @@ Namespace Controls.Behaviors
 
                     If Not tb.AcceptsReturn Then pasteText = pasteText.ReplaceLineEndings(" ", mergeMultiple:=True)
 
-                    Dim start = tb.SelectionStart
+                    Dim suffixLength = tb.Text.Length - tb.SelectionStart - tb.SelectionLength
 
                     tb.SelectedText = pasteText
-                    tb.CaretIndex = start + pasteText.Length
+                    tb.CaretIndex = Math.Max(0, tb.Text.Length - suffixLength)
                     tb.SelectionLength = 0
                 End If
             Catch ex As Exception
