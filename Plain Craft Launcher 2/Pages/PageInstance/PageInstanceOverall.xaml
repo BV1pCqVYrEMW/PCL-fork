@@ -93,9 +93,13 @@
                     </Grid>
                     <Grid Margin="0,7,0,2" Height="35">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" SharedSizeGroup="Button" />
+                            <ColumnDefinition Width="Auto" SharedSizeGroup="Button" />
+                            <ColumnDefinition Width="Auto" SharedSizeGroup="Button" />
                         </Grid.ColumnDefinitions>
                         <local:MyButton x:Name="BtnManageDiagnose" Text="本地智能诊断" Grid.Column="0" MinWidth="140" Padding="13,0" Margin="0,0,20,0" ToolTip="隐私优先：离线分析实例健康、日志与 Mod 依赖，输出自动脱敏的智能诊断结论与建议，全程不联网、不上传。" />
+                        <local:MyButton x:Name="BtnManageCrashCare" Text="崩溃自助修复" Grid.Column="1" MinWidth="140" Padding="13,0" Margin="0,0,20,0" ToolTip="用大白话解释崩溃原因，给出小白也能照做的步骤；可一键备份并隔离疑似出错的 Mod，也可选择让已配置的 AI 接口分析脱敏摘要。" />
+                        <local:MyButton x:Name="BtnManageCrashAI" Text="AI 修复设置" Grid.Column="2" MinWidth="140" Padding="13,0" Margin="0,0,20,0" ToolTip="可选功能：配置 OpenAI 兼容的 API 地址、模型与 API Key；只有点击「让 AI 帮我修」并确认发送时才会联网，发送内容自动脱敏。" />
                     </Grid>
                 </StackPanel>
             </local:MyCard>

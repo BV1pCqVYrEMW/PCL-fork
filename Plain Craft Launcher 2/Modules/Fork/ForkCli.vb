@@ -65,7 +65,7 @@ Public Module ForkCli
     <ThreadStatic>
     Private _ForkCliActiveWorkflows As List(Of String)
 
-    Private ReadOnly ForkCliFlagNames As String() = {"--json", "--safe", "--dry-run", "--help", "--quiet"}
+    Private ReadOnly ForkCliFlagNames As String() = {"--json", "--safe", "--dry-run", "--apply", "--help", "--quiet"}
 
     Private Declare Function AttachConsole Lib "kernel32" (dwProcessId As Integer) As Boolean
 
@@ -123,6 +123,8 @@ Public Module ForkCli
                 Case "workflow-list" : Return ForkCliCmdWorkflowList(args)
                 Case "diagnose" : Return ForkCliCmdDiagnose(args)
                 Case "diagnose-scan" : Return ForkCliCmdDiagnoseScan(args)
+                Case "crash-care" : Return ForkCliCmdCrashCare(args)
+                Case "crash-care-ai" : Return ForkCliCmdCrashCareAi(args)
                 Case "batch" : Return ForkCliCmdBatch(args, AppVersion, AppVersionCode)
                 Case Else
                     Return ForkCliUsageError(Cmd, "未知子命令：" & Command & "，使用 --fork-cli help 查看用法")
@@ -187,6 +189,8 @@ Public Module ForkCli
             "  workflow-list [--root <目录>]                   列出本地工作流文件",
             "  diagnose <实例目录> [--game <目录>] [--export <文件>]  隐私优先本地智能诊断（离线、脱敏）",
             "  diagnose-scan <versions目录> [--game <目录>]    批量本地诊断多个实例",
+            "  crash-care <实例目录> [--game <目录>] [--apply] [--dry-run]  小白友好的崩溃自助修复方案（--apply 执行本地方案）",
+            "  crash-care-ai <实例目录> [--game <目录>] [--config <文件>] [--apply] [--dry-run]  使用已配置的 API 分析并生成修复方案（可选执行）",
             "  batch <请求文件|-> [--out <文件>]                批处理 JSON 自动化请求（- 表示标准输入）",
             "",
             "退出码：0 成功；1 检查未通过或业务失败；2 用法/参数错误；3 内部错误。",
@@ -223,7 +227,8 @@ Public Module ForkCli
         Root("commands") = ForkCliCommandCatalog()
         Root("features") = New JArray("trusted-update-chain", "instance-health-rescue", "reproducible-manifest",
                                       "mod-dependency-graph", "headless-cli", "batch-automation",
-                                      "download-scheduler-shared-cache", "theme-plugin-workflow-extensions", "privacy-local-diagnosis")
+                                      "download-scheduler-shared-cache", "theme-plugin-workflow-extensions", "privacy-local-diagnosis",
+                                      "crash-care-self-repair", "opt-in-ai-crash-repair")
         Dim ExitCodes As New JObject()
         ExitCodes("success") = 0
         ExitCodes("checkFailed") = 1
@@ -515,6 +520,56 @@ Public Module ForkCli
         RootObj("summary") = $"批量本地诊断完成：{Reports.Count} 个实例，严重 {Critical} 个，含警告 {Warnings} 个（离线、无网络请求、已脱敏）"
         Dim OkAll = Critical = 0
         Return New ForkCliOutcome With {.Command = "diagnose-scan", .Ok = OkAll, .ExitCode = If(OkAll, 0, 1), .Result = RootObj}
+    End Function
+
+    Private Function ForkCliCmdCrashCare(args As String()) As ForkCliOutcome
+        Dim Options = ForkCliParse(args)
+        If Options.HasUnknownOption("--game") OrElse Options.HasUnknownFlag("--apply", "--dry-run") Then Return ForkCliUsageError("crash-care", "crash-care 仅支持 --game <目录>、--apply 与 --dry-run")
+        If Options.Positionals.Count <> 1 Then Return ForkCliUsageError("crash-care", "用法：crash-care <实例目录> [--game <目录>] [--apply] [--dry-run]")
+        Dim InstanceDir = Options.Positionals(0)
+        If Not Directory.Exists(InstanceDir) Then Return ForkCliBusinessError("crash-care", "实例目录不存在：" & InstanceDir)
+        Dim GameDir = Options.Value("--game")
+        Dim Report = ForkCrashCareAnalyzeInstance(InstanceDir, GameDir)
+        Dim RootObj = Report.ToJson()
+        Dim Repair As ForkCrashRepairResult = Nothing
+        If Options.Flag("--apply") Then
+            Repair = ForkCrashCareApplyPlan(InstanceDir, GameDir, Report.LocalPlan, Options.Flag("--dry-run"))
+            RootObj("repair") = Repair.ToJson()
+            RootObj("summary") = Report.ToSummary() & vbLf & vbLf & Repair.ToSummary()
+        End If
+        Dim OkAll = If(Repair Is Nothing, Report.Status <> "critical", Repair.Success)
+        Return New ForkCliOutcome With {.Command = "crash-care", .Ok = OkAll, .ExitCode = If(OkAll, 0, 1), .Result = RootObj}
+    End Function
+
+    Private Function ForkCliCmdCrashCareAi(args As String()) As ForkCliOutcome
+        Dim Options = ForkCliParse(args)
+        If Options.HasUnknownOption("--game", "--config") OrElse Options.HasUnknownFlag("--apply", "--dry-run") Then Return ForkCliUsageError("crash-care-ai", "crash-care-ai 仅支持 --game <目录>、--config <文件>、--apply 与 --dry-run")
+        If Options.Positionals.Count <> 1 Then Return ForkCliUsageError("crash-care-ai", "用法：crash-care-ai <实例目录> [--game <目录>] [--config <文件>] [--apply] [--dry-run]")
+        Dim InstanceDir = Options.Positionals(0)
+        If Not Directory.Exists(InstanceDir) Then Return ForkCliBusinessError("crash-care-ai", "实例目录不存在：" & InstanceDir)
+        Dim ConfigPath = Options.Value("--config")
+        Dim Config = ForkCrashCareLoadConfig(ConfigPath)
+        If Not Config.Enabled Then Return ForkCliBusinessError("crash-care-ai", "AI 修复尚未启用，请先在配置文件中启用并填写 API 地址与模型")
+        If String.IsNullOrWhiteSpace(Config.Model) Then Return ForkCliBusinessError("crash-care-ai", "AI 修复配置缺少模型名称")
+        Dim GameDir = Options.Value("--game")
+        Dim Report = ForkCrashCareAnalyzeInstance(InstanceDir, GameDir)
+        Dim ErrorText As String = ""
+        Dim Plan = ForkCrashCareRequestApiPlan(Report, InstanceDir, GameDir, Config, ErrorText)
+        If Plan Is Nothing Then Return ForkCliBusinessError("crash-care-ai", If(String.IsNullOrWhiteSpace(ErrorText), "AI 分析失败", ErrorText))
+        Dim RootObj = Report.ToJson()
+        RootObj("privacyMode") = "api-assisted"
+        RootObj("networkUsed") = True
+        RootObj("aiPlan") = Plan.ToJson()
+        Dim Repair As ForkCrashRepairResult = Nothing
+        If Options.Flag("--apply") Then
+            Repair = ForkCrashCareApplyPlan(InstanceDir, GameDir, Plan, Options.Flag("--dry-run"))
+            RootObj("repair") = Repair.ToJson()
+            RootObj("summary") = Report.ToSummary() & vbLf & vbLf & Plan.ToSummary() & vbLf & vbLf & Repair.ToSummary()
+        Else
+            RootObj("summary") = Report.ToSummary() & vbLf & vbLf & Plan.ToSummary()
+        End If
+        Dim OkAll = If(Repair Is Nothing, True, Repair.Success)
+        Return New ForkCliOutcome With {.Command = "crash-care-ai", .Ok = OkAll, .ExitCode = If(OkAll, 0, 1), .Result = RootObj}
     End Function
 
     Private Function ForkCliCmdTheme(args As String()) As ForkCliOutcome
@@ -933,6 +988,12 @@ Public Module ForkCli
             Case "diagnose-scan"
                 If StepObj("versions") IsNot Nothing Then StepArgs.Add(StepObj("versions").ToString())
                 If StepObj("game") IsNot Nothing Then StepArgs.Add("--game") : StepArgs.Add(StepObj("game").ToString())
+            Case "crash-care", "crash-care-ai"
+                If StepObj("instance") IsNot Nothing Then StepArgs.Add(StepObj("instance").ToString())
+                If StepObj("game") IsNot Nothing Then StepArgs.Add("--game") : StepArgs.Add(StepObj("game").ToString())
+                If StepObj("config") IsNot Nothing Then StepArgs.Add("--config") : StepArgs.Add(StepObj("config").ToString())
+                If StepObj("apply") IsNot Nothing AndAlso StepObj("apply").Type = JTokenType.Boolean AndAlso StepObj("apply").Value(Of Boolean)() Then StepArgs.Add("--apply")
+                If StepObj("dryRun") IsNot Nothing AndAlso StepObj("dryRun").Type = JTokenType.Boolean AndAlso StepObj("dryRun").Value(Of Boolean)() Then StepArgs.Add("--dry-run")
             Case "cache-stats", "cache-clear"
                 If StepObj("cache") IsNot Nothing Then StepArgs.Add("--cache") : StepArgs.Add(StepObj("cache").ToString())
             Case "version", "capabilities", "help"
@@ -1029,6 +1090,8 @@ Public Module ForkCli
         Catalog.Add(ForkCliCatalogItem("workflow-list", "列出本机工作流", "[--root <dir>]"))
         Catalog.Add(ForkCliCatalogItem("diagnose", "隐私优先本地智能诊断（离线+脱敏）", "<instance> [--game <dir>] [--export <file>]"))
         Catalog.Add(ForkCliCatalogItem("diagnose-scan", "批量本地诊断多个实例", "<versionsDir> [--game <dir>]"))
+        Catalog.Add(ForkCliCatalogItem("crash-care", "小白友好的崩溃自助修复方案", "<instance> [--game <dir>] [--apply] [--dry-run]"))
+        Catalog.Add(ForkCliCatalogItem("crash-care-ai", "可选 API 辅助崩溃修复方案", "<instance> [--game <dir>] [--config <file>] [--apply] [--dry-run]"))
         Catalog.Add(ForkCliCatalogItem("batch", "JSON 批处理自动化", "<requestFile|->"))
         Return Catalog
     End Function

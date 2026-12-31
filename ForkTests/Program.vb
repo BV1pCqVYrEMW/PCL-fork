@@ -88,6 +88,17 @@ Module Program
         End Using
     End Sub
 
+    Private Sub WriteModJar(FilePath As String, ModId As String, Optional Version As String = "1.0.0")
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath))
+        If File.Exists(FilePath) Then File.Delete(FilePath)
+        Using Archive As ZipArchive = ZipFile.Open(FilePath, ZipArchiveMode.Create)
+            Dim Entry = Archive.CreateEntry("fabric.mod.json")
+            Using Writer As New StreamWriter(Entry.Open(), New UTF8Encoding(False))
+                Writer.Write("{""id"":""" & ModId & """,""name"":""" & ModId & """,""version"":""" & Version & """}")
+            End Using
+        End Using
+    End Sub
+
     Private Function CreateDemoInstance(GameDir As String, Name As String) As String
         Dim VerDir = Path.Combine(GameDir, "versions", Name)
         Directory.CreateDirectory(VerDir)
@@ -127,7 +138,7 @@ Module Program
             Dim AllReports = ForkHealthScanVersions(Path.Combine(GameDir, "versions"), GameDir)
             Check(AllReports.Count = 1 AndAlso AllReports(0).InstanceName = "demo", "批量扫描 versions 目录")
 
-            Dim Rescue = ForkHealthRescue(VerDir, GameDir, False)
+            Dim Rescue = ForkHealthRescue(GameDir, GameDir, False)
             Check(Rescue.Success, "智能急救执行成功")
             Check(File.Exists(Path.Combine(Rescue.BackupDirectory, "rescue-report.txt")), "生成急救报告")
             Check(Rescue.Actions.Any(Function(A) A.Contains("隔离损坏 Mod")), "隔离损坏 Mod")
@@ -142,7 +153,7 @@ Module Program
 
             WriteValidJar(Path.Combine(GameDir, "mods", "a.jar"))
             WriteValidJar(Path.Combine(GameDir, "mods", "b.jar"))
-            Dim Safe = ForkHealthRescue(VerDir, GameDir, True)
+            Dim Safe = ForkHealthRescue(GameDir, GameDir, True)
             Check(Safe.Success AndAlso Safe.SafeMode, "安全模式急救执行成功")
             Check(Directory.GetFiles(Path.Combine(GameDir, "mods"), "*.jar").Length = 0, "安全模式隔离全部 Mod")
             Check(Directory.GetFiles(Path.Combine(Safe.BackupDirectory, "safe-mode-mods"), "*.jar").Length = 3, "安全模式备份全部 Mod")
@@ -349,7 +360,7 @@ Module Program
             Check(BatchEnvelope("result")("count").Value(Of Integer)() = 5 AndAlso BatchEnvelope("result")("failed").Value(Of Integer)() = 0, "CLI batch 5 个步骤全部成功")
             Check(BatchEnvelope("result")("results")(2)("result")("consistent").Value(Of Boolean)(), "CLI batch 内嵌 manifest-verify 结果")
 
-            Dim Rescue = ForkCliExecute("rescue", {VerDir, "--game", GameDir, "--safe"}, "3.00.1.0", 430)
+            Dim Rescue = ForkCliExecute("rescue", {GameDir, "--game", GameDir, "--safe"}, "3.00.1.0", 430)
             Check(Rescue.Ok AndAlso Rescue.Result("safeMode").Value(Of Boolean)(), "CLI rescue --safe 执行成功")
             Check(Directory.GetFiles(Path.Combine(GameDir, "mods"), "*.jar").Length = 0, "CLI rescue --safe 隔离全部 Mod")
 
@@ -708,6 +719,128 @@ Module Program
         End Try
     End Sub
 
+    Private Sub TestCrashCare()
+        Console.WriteLine("== 9. 崩溃自助修复与可选 AI 修复 ==")
+        Dim Root = NewTempDir()
+        Try
+            Dim InstDir = Path.Combine(Root, "crash-instance")
+            Directory.CreateDirectory(InstDir)
+            File.WriteAllText(Path.Combine(InstDir, "crash-instance.json"), "{""id"":""crash-instance""}", New UTF8Encoding(False))
+            WriteValidJar(Path.Combine(InstDir, "crash-instance.jar"), "META-INF/MANIFEST.MF")
+            Directory.CreateDirectory(Path.Combine(InstDir, "mods"))
+            Directory.CreateDirectory(Path.Combine(InstDir, "logs"))
+            Directory.CreateDirectory(Path.Combine(InstDir, "crash-reports"))
+            Directory.CreateDirectory(Path.Combine(InstDir, "saves"))
+            File.WriteAllText(Path.Combine(InstDir, "saves", "world.dat"), "keep-me", New UTF8Encoding(False))
+            WriteModJar(Path.Combine(InstDir, "mods", "mixconflict.jar"), "mixmod")
+            WriteValidJar(Path.Combine(InstDir, "mods", "good.jar"))
+            File.WriteAllBytes(Path.Combine(InstDir, "mods", "broken.jar"), Encoding.UTF8.GetBytes("not-a-zip"))
+            File.WriteAllText(Path.Combine(InstDir, "options.txt"), "", New UTF8Encoding(False))
+            File.WriteAllText(Path.Combine(InstDir, "options.txt.bak"), "fov:0.0" & vbLf, New UTF8Encoding(False))
+            File.WriteAllText(Path.Combine(InstDir, "logs", "latest.log"), String.Join(vbLf, {
+                "[12:00:00] [main/ERROR]: Mixin apply failed for mod mixmod at C:\Users\alice\AppData\.minecraft\mods\mixconflict.jar",
+                "[12:00:01] [main/WARN]: contact alice@example.com token=abcd1234"
+            }), New UTF8Encoding(False))
+            File.WriteAllText(Path.Combine(InstDir, "crash-reports", "crash-2026-12-31.txt"),
+                "---- Minecraft Crash Report ----" & vbLf & "Description: Mixin apply failed" & vbLf & "Suspected Mods: mixmod (Mix Mod)" & vbLf & "at mixmod.Class.mix(C:\Users\alice\game) alice@example.com" & vbLf & "Mod List: | mixmod | 1.0 |", New UTF8Encoding(False))
+
+            Dim Report = ForkCrashCareAnalyzeInstance(InstDir, InstDir)
+            Check(Report.CrashCategory = "mod-conflict", "自助修复用小白分类识别 Mod 冲突")
+            Check(Report.SuspectMods.Contains("mixconflict.jar", StringComparer.OrdinalIgnoreCase), "从崩溃报告与 Mod 元数据锁定可疑 Mod")
+            Check(Report.LocalPlan.ExecutableSteps().Any(Function(S) S.Kind = "disable-mod" AndAlso S.Target = "mixconflict.jar"), "本地方案生成一键隔离可疑 Mod 步骤")
+            Check(Report.LocalPlan.ExecutableSteps().Any(Function(S) S.Kind = "restore-config"), "检测到可恢复配置备份并生成恢复步骤")
+            Dim Summary = Report.ToSummary()
+            Check(Summary.Contains("mixconflict.jar") AndAlso Summary.Contains("修复方案"), "摘要面向小白并列出可疑 Mod 与步骤")
+            Check(Not Summary.Contains("C:\Users\alice") AndAlso Not Summary.Contains("alice@example.com"), "小白摘要不泄露本机路径与邮箱")
+            Check(Report.PrivacyMode = "local-only" AndAlso Not Report.NetworkUsed, "默认保持本地离线分析")
+            Dim ReportJson = Report.ToJson().ToString()
+            Check(Not ReportJson.Contains("C:\Users\alice") AndAlso Not ReportJson.Contains("alice@example.com"), "崩溃自助报告 JSON 已脱敏")
+
+            Dim ConfigPath = Path.Combine(Root, "api-config.json")
+            Dim Config As New ForkCrashCareApiConfig With {
+                .Enabled = True,
+                .Endpoint = "https://api.example.com/v1/chat/completions",
+                .Model = "test-model",
+                .ApiKey = "sk-secret-123",
+                .TimeoutSeconds = 25
+            }
+            Check(ForkCrashCareSaveConfig(Config, ConfigPath), "保存 AI 配置到指定文件")
+            Dim Loaded = ForkCrashCareLoadConfig(ConfigPath)
+            Check(Loaded.Enabled AndAlso Loaded.Endpoint = Config.Endpoint AndAlso Loaded.Model = "test-model" AndAlso Loaded.ApiKey = "sk-secret-123" AndAlso Loaded.TimeoutSeconds = 25, "读取 AI 配置一致")
+            Check(Not ForkCrashCareConfigSummary(Loaded).Contains("sk-secret-123"), "配置摘要不显示 API Key")
+            Check(ForkCrashCareValidateEndpoint("https://api.example.com/v1/chat/completions") = "", "HTTPS API 地址通过校验")
+            Check(ForkCrashCareValidateEndpoint("http://api.example.com/v1/chat") <> "", "非本机 HTTP 地址被拒绝")
+            Check(ForkCrashCareValidateEndpoint("http://127.0.0.1:11434/v1/chat/completions") = "", "本机 HTTP 地址允许")
+            Check(ForkCrashCareValidateEndpoint("https://user:pass@example.com/v1") <> "", "拒绝带凭据的 API 地址")
+
+            Dim Payload = ForkCrashCareBuildApiPayload(Report, InstDir, InstDir, Loaded)
+            Check(Not Payload.Contains("sk-secret-123"), "API 请求体不包含 API Key")
+            Check(Not Payload.Contains("alice@example.com") AndAlso Not Payload.Contains("C:\\Users\\alice"), "API 请求体已脱敏路径与邮箱")
+            Dim PayloadObj = JObject.Parse(Payload)
+            Check(PayloadObj("model").ToString() = "test-model" AndAlso PayloadObj("messages").Count() = 2, "API 请求体携带模型与系统/用户消息")
+            Check(PayloadObj("messages")(1)("content").ToString().Contains("<本机路径>"), "发送给 API 的日志摘要包含脱敏占位符")
+
+            Dim ApiContent As New JObject From {
+                {"title", "AI 建议隔离冲突 Mod"},
+                {"explanation", "mixmod 在注入时失败了，先隔离它再启动游戏。"},
+                {"confidence", 88},
+                {"steps", New JArray(
+                    New JObject From {{"title", "隔离 mixconflict.jar"}, {"detail", "先备份再移出 mods 目录"}, {"kind", "disable-mod"}, {"target", "mixconflict.jar"}},
+                    New JObject From {{"title", "路径穿越目标"}, {"kind", "disable-mod"}, {"target", "..\evil.jar"}},
+                    New JObject From {{"title", "执行命令"}, {"kind", "run-command"}, {"target", "calc.exe"}},
+                    New JObject From {{"title", "进入安全模式"}, {"kind", "safe-mode"}},
+                    New JObject From {{"title", "恢复配置"}, {"kind", "restore-config"}}
+                )},
+                {"safetyNotes", New JArray("不要删除存档")}
+            }
+            Dim ApiResponse As New JObject From {
+                {"choices", New JArray(New JObject From {{"message", New JObject From {{"content", ApiContent.ToString()}}}})}
+            }
+            Dim ParseErr As String = ""
+            Dim ApiPlan = ForkCrashCareParseApiResponse(ApiResponse.ToString(), New List(Of String) From {"mixconflict.jar", "good.jar"}, True, ParseErr)
+            Check(ApiPlan IsNot Nothing AndAlso ApiPlan.Source = "api" AndAlso ApiPlan.ExecutableSteps().Count = 3, "解析 API 方案并保留 3 个白名单动作")
+            Check(ApiPlan.Steps.Count = 3, "非法或越界的 API 步骤被完全丢弃")
+            Check(ApiPlan.Steps.Any(Function(S) S.Kind = "disable-mod" AndAlso S.Target = "mixconflict.jar"), "AI 方案合法 Mod 隔离动作通过")
+            Check(ApiPlan.Steps.All(Function(S) Not (S.Kind = "disable-mod" AndAlso S.Target.Contains(".."))), "拒绝路径穿越的 Mod 目标")
+            Check(ApiPlan.Steps.All(Function(S) S.Kind <> "run-command" AndAlso S.Kind <> "manual"), "拒绝非白名单自动操作步骤")
+            Check(ApiPlan.SafetyNotes.Any(Function(N) N.Contains("已忽略")), "忽略危险动作时写入安全说明")
+            Dim BadParseErr As String = ""
+            Check(ForkCrashCareParseApiResponse("not json", New List(Of String), False, BadParseErr) Is Nothing AndAlso BadParseErr.Length > 0, "非法 API 响应安全失败")
+
+            Dim Cli = ForkCliExecute("crash-care", {InstDir}, "3.00.1.0", 431)
+            Check(Not Cli.Ok AndAlso Cli.Result("localPlan")("executableCount").Value(Of Integer)() >= 2, "CLI crash-care 输出本地方案并标记待处理")
+            Dim CliDry = ForkCliExecute("crash-care", {InstDir, "--apply", "--dry-run"}, "3.00.1.0", 431)
+            Check(CliDry.Ok AndAlso CliDry.Result("repair")("dryRun").Value(Of Boolean)() AndAlso File.Exists(Path.Combine(InstDir, "mods", "mixconflict.jar")), "CLI crash-care --apply --dry-run 只演练不修改")
+            Dim CliAiConfig = Path.Combine(Root, "ai-disabled.json")
+            ForkCrashCareSaveConfig(New ForkCrashCareApiConfig With {.Enabled = False, .Endpoint = "https://api.example.com/v1/chat/completions", .Model = "m"}, CliAiConfig)
+            Dim CliAi = ForkCliExecute("crash-care-ai", {InstDir, "--config", CliAiConfig}, "3.00.1.0", 431)
+            Check(Not CliAi.Ok AndAlso CliAi.Result("error").ToString().Contains("尚未启用"), "CLI crash-care-ai 未启用时安全失败且不联网")
+            Dim Cap = ForkCliExecute("capabilities", Array.Empty(Of String)(), "3.00.1.0", 431)
+            Check(Cap.Result("features").Values(Of String)().Contains("crash-care-self-repair") AndAlso Cap.Result("features").Values(Of String)().Contains("opt-in-ai-crash-repair"), "CLI capabilities 声明崩溃自助修复与可选 AI 修复能力")
+
+            Dim Dry = ForkCrashCareApplyPlan(InstDir, InstDir, Report.LocalPlan, True)
+            Check(Dry.Success AndAlso Dry.DryRun AndAlso Dry.AppliedCount >= 2 AndAlso File.Exists(Path.Combine(InstDir, "mods", "mixconflict.jar")), "演练模式展示计划且不修改文件")
+            Dim Applied = ForkCrashCareApplyPlan(InstDir, InstDir, Report.LocalPlan, False)
+            Check(Applied.Success AndAlso Applied.AppliedCount >= 2, "一键修复执行备份并应用方案")
+            Check(Not File.Exists(Path.Combine(InstDir, "mods", "mixconflict.jar")), "疑似 Mod 已从 mods 隔离")
+            Check(Directory.GetFiles(Applied.BackupDirectory, "mixconflict.jar", SearchOption.AllDirectories).Length = 1, "隔离 Mod 保存在备份目录可恢复")
+            Check(File.ReadAllText(Path.Combine(InstDir, "options.txt")).StartsWith("fov:0.0"), "从 options 备份恢复配置")
+            Check(File.Exists(Path.Combine(InstDir, "saves", "world.dat")) AndAlso File.ReadAllText(Path.Combine(InstDir, "saves", "world.dat")) = "keep-me", "自动修复不会删除存档")
+            Check(File.Exists(Path.Combine(Applied.BackupDirectory, "crash-care-report.txt")), "生成崩溃自助修复报告")
+
+            Dim SharedRoot = Path.Combine(Root, "shared")
+            Dim SharedGame = Path.Combine(SharedRoot, ".minecraft")
+            Dim SharedVer = CreateDemoInstance(SharedGame, "demo")
+            WriteModJar(Path.Combine(SharedGame, "mods", "mixconflict.jar"), "mixmod")
+            Dim SharedPlan As New ForkCrashCarePlan
+            SharedPlan.Steps.Add(New ForkCrashCareStep With {.Kind = "disable-mod", .Target = "mixconflict.jar", .Title = "隔离"})
+            Dim SharedResult = ForkCrashCareApplyPlan(SharedVer, SharedGame, SharedPlan, False)
+            Check(Not SharedResult.Success AndAlso SharedResult.Warnings.Any(Function(W) W.Contains("共享游戏目录")) AndAlso File.Exists(Path.Combine(SharedGame, "mods", "mixconflict.jar")), "共享游戏目录拒绝自动改动")
+        Finally
+            Directory.Delete(Root, True)
+        End Try
+    End Sub
+
     Sub Main(args As String())
         Console.OutputEncoding = Encoding.UTF8
         TestTrustedUpdate()
@@ -718,6 +851,7 @@ Module Program
         TestDownload()
         TestExtensibility()
         TestDiagnose()
+        TestCrashCare()
         If Failures > 0 Then
             Console.WriteLine("FAILED: " & Failures)
             Environment.Exit(1)

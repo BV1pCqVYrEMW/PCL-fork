@@ -17,6 +17,7 @@
     <Compile Include="..\Plain Craft Launcher 2\Modules\Fork\ForkCli.vb" Link="ForkCli.vb" />
     <Compile Include="..\Plain Craft Launcher 2\Modules\Fork\ForkExtensibility.vb" Link="ForkExtensibility.vb" />
     <Compile Include="..\Plain Craft Launcher 2\Modules\Fork\ForkDiagnose.vb" Link="ForkDiagnose.vb" />
+    <Compile Include="..\Plain Craft Launcher 2\Modules\Fork\ForkCrashCare.vb" Link="ForkCrashCare.vb" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="Newtonsoft.Json">

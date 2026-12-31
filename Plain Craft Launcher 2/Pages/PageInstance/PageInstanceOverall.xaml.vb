@@ -375,6 +375,150 @@
         End Sub)
     End Sub
 
+    Private Sub BtnManageCrashCare_Click(sender As Object, e As EventArgs) Handles BtnManageCrashCare.Click
+        Dim Instance As McInstance = PageInstanceLeft.Instance
+        If Instance Is Nothing Then Return
+        Hint("正在分析崩溃原因并生成自助修复方案……", Log:=False)
+        RunInThread(
+        Sub()
+            Try
+                Dim Report = ForkCrashCareAnalyzeInstance(Instance.PathVersion, Instance.PathIndie)
+                Logger.Info("崩溃自助修复分析：" & vbCrLf & Report.ToSummary())
+                RunInUi(
+                Sub()
+                    Dim HasAuto = Report.LocalPlan.ExecutableSteps().Count > 0
+                    Dim Choice As Integer
+                    If HasAuto Then
+                        Choice = MyMsgBox(Report.ToSummary(), "崩溃自助修复", "一键修复（先备份）", "让 AI 帮我修", "关闭", IsWarn:=Report.Status = "critical")
+                    Else
+                        Choice = MyMsgBox(Report.ToSummary(), "崩溃自助修复", "让 AI 帮我修", "关闭", IsWarn:=Report.Status = "critical")
+                    End If
+                    If HasAuto Then
+                        If Choice = 1 Then
+                            ConfirmAndApplyCrashPlan(Instance, Report.LocalPlan, "本地自助修复")
+                        ElseIf Choice = 2 Then
+                            RunCrashAiAssist(Instance, Report)
+                        End If
+                    Else
+                        If Choice = 1 Then RunCrashAiAssist(Instance, Report)
+                    End If
+                End Sub)
+            Catch ex As Exception
+                Logger.Error(ex, $"崩溃自助修复分析失败（{Instance.Name}）", LogBehavior.Alert)
+            End Try
+        End Sub)
+    End Sub
+
+    Private Sub BtnManageCrashAI_Click(sender As Object, e As EventArgs) Handles BtnManageCrashAI.Click
+        ConfigureCrashAi()
+    End Sub
+
+    Private Sub ConfirmAndApplyCrashPlan(Instance As McInstance, Plan As ForkCrashCarePlan, Title As String)
+        If Plan Is Nothing Then Return
+        Dim ConfirmText = Plan.ToSummary() & vbCrLf & vbCrLf & "确认后会先把相关文件备份到实例目录的 .pcl-fork-rescue 下，不会自动删除存档。"
+        If MyMsgBox(ConfirmText, Title, "确认修复", "取消") <> 1 Then Return
+        Hint("正在备份并执行修复……", Log:=False)
+        RunInThread(
+        Sub()
+            Try
+                Dim Result = ForkCrashCareApplyPlan(Instance.PathVersion, Instance.PathIndie, Plan)
+                Logger.Info(Title & "：" & vbCrLf & Result.ToSummary())
+                Dim After = ForkHealthInspectInstance(Instance.PathVersion, Instance.PathIndie)
+                RunInUi(
+                Sub()
+                    MyMsgBox(Result.ToSummary() & vbCrLf & vbCrLf & $"修复后健康评分：{After.Score}/100", Title & "完成",
+                             If(Result.Warnings.Count > 0, "好的", "确定"), IsWarn:=Result.Warnings.Count > 0)
+                End Sub)
+            Catch ex As Exception
+                Logger.Error(ex, $"{Title}执行失败（{Instance.Name}）", LogBehavior.Alert)
+            End Try
+        End Sub)
+    End Sub
+
+    Private Sub RunCrashAiAssist(Instance As McInstance, Report As ForkCrashCareReport)
+        Dim Config = ForkCrashCareLoadConfig()
+        If Not Config.Enabled OrElse String.IsNullOrWhiteSpace(Config.Model) Then
+            If MyMsgBox("AI 修复还没有配置好。启用后，只会在你确认发送时把脱敏后的崩溃摘要发给你自己的 API 服务，客户端不会内置任何 API Key。", "让 AI 帮我修", "去配置", "关闭") <> 1 Then Return
+            If Not ConfigureCrashAi() Then Return
+            Config = ForkCrashCareLoadConfig()
+        End If
+        If Not Config.Enabled OrElse String.IsNullOrWhiteSpace(Config.Model) Then Return
+        Dim ConfirmText = "将把脱敏后的崩溃摘要发送到你配置的 API：" & vbCrLf & ForkCrashCareConfigSummary(Config) & vbCrLf & vbCrLf &
+                          "不会发送本机路径、用户名、邮箱或 API Key。确认发送并分析？"
+        If MyMsgBox(ConfirmText, "让 AI 帮我修", "发送并分析", "取消") <> 1 Then Return
+        Hint("正在请求 AI 分析崩溃原因……", Log:=False)
+        RunInThread(
+        Sub()
+            Dim ErrorText As String = ""
+            Dim Plan = ForkCrashCareRequestApiPlan(Report, Instance.PathVersion, Instance.PathIndie, Config, ErrorText)
+            RunInUi(
+            Sub()
+                If Plan Is Nothing Then
+                    MyMsgBox("AI 分析没有成功：" & ErrorText & vbCrLf & vbCrLf & "本地离线方案仍然可用，也可以检查「AI 修复设置」后重试。", "AI 帮我修", "确定", IsWarn:=True)
+                    Return
+                End If
+                If Plan.ExecutableSteps().Count > 0 Then
+                    If MyMsgBox(Plan.ToSummary(), "AI 修复方案", "确认执行 AI 方案", "关闭") = 1 Then
+                        ConfirmAndApplyCrashPlan(Instance, Plan, "AI 修复")
+                    End If
+                Else
+                    MyMsgBox(Plan.ToSummary(), "AI 修复方案", "确定")
+                End If
+            End Sub)
+        End Sub)
+    End Sub
+
+    Private Function ConfigureCrashAi() As Boolean
+        Dim Config = ForkCrashCareLoadConfig()
+        Dim InfoText = "可选功能：配置 OpenAI 兼容的 Chat Completions 接口后，可以让 AI 用大白话分析崩溃并给出修复方案。" & vbCrLf &
+                       "隐私说明：只在点击「让 AI 帮我修」并确认发送时联网；发送前会自动脱敏本机路径、用户名、邮箱、IP 和令牌。" & vbCrLf &
+                       "自动修复只执行本地白名单动作（备份并隔离 Mod、安全模式、恢复配置备份、归档崩溃报告），不会执行 AI 给出的命令。" & vbCrLf & vbCrLf &
+                       ForkCrashCareConfigSummary(Config)
+        Dim Choice = MyMsgBox(InfoText, "AI 修复设置", "配置 / 修改", "停用 AI 修复", "关闭")
+        If Choice = 2 Then
+            Config.Enabled = False
+            If ForkCrashCareSaveConfig(Config) Then
+                Hint("已停用 AI 修复，本地离线崩溃自助修复仍可正常使用", HintType.Green)
+            Else
+                Hint("保存 AI 修复设置失败", HintType.Red)
+            End If
+            Return False
+        End If
+        If Choice <> 1 Then Return False
+        Dim Endpoint = MyMsgBoxInput("API 地址", "填写 OpenAI 兼容的 Chat Completions 地址（例如 DeepSeek、Ollama 或自建网关）。非本机地址必须使用 HTTPS，本机 localhost 可以使用 HTTP。", Config.Endpoint, HintText:="https://api.example.com/v1/chat/completions", Button2:="下一步")
+        If Endpoint Is Nothing Then Return False
+        Endpoint = Endpoint.Trim()
+        Dim EndpointError = ForkCrashCareValidateEndpoint(Endpoint)
+        If EndpointError.Length > 0 Then
+            MyMsgBox("接口地址无效：" & EndpointError, "AI 修复设置", "确定", IsWarn:=True)
+            Return False
+        End If
+        Dim Model = MyMsgBoxInput("模型名称", "填写接口支持的模型名。", Config.Model, HintText:="例如 deepseek-chat / qwen-plus", Button2:="下一步")
+        If Model Is Nothing Then Return False
+        Model = Model.Trim()
+        If Model.Length = 0 Then
+            MyMsgBox("模型名称不能为空。", "AI 修复设置", "确定", IsWarn:=True)
+            Return False
+        End If
+        Dim Key = MyMsgBoxInput("API Key", "只保存在本机配置文件中，不会写入日志和诊断报告。本机或无鉴权接口可以留空。", Config.ApiKey, HintText:="sk-...", Button2:="下一步")
+        If Key Is Nothing Then Return False
+        Dim TimeoutText = MyMsgBoxInput("超时时间（秒）", "范围 5~120 秒，默认 30 秒。", Config.TimeoutSeconds.ToString(), HintText:="30", Button2:="保存")
+        If TimeoutText Is Nothing Then Return False
+        Dim TimeoutValue As Integer = 30
+        If Not Integer.TryParse(TimeoutText.Trim(), TimeoutValue) OrElse TimeoutValue < 5 OrElse TimeoutValue > 120 Then TimeoutValue = 30
+        Config.Endpoint = Endpoint
+        Config.Model = Model
+        Config.ApiKey = Key.Trim()
+        Config.TimeoutSeconds = TimeoutValue
+        Config.Enabled = True
+        If ForkCrashCareSaveConfig(Config) Then
+            MyMsgBox("AI 修复已启用。它只会在你主动点击「让 AI 帮我修」并确认发送时联网；API Key 仅保存在本机配置文件中。", "AI 修复设置", "确定")
+            Return True
+        End If
+        MyMsgBox("保存 AI 修复设置失败，请检查配置目录是否可写。", "AI 修复设置", "确定", IsWarn:=True)
+        Return False
+    End Function
+
     Private Sub BtnManageDelete_Click(sender As Object, e As EventArgs) Handles BtnManageDelete.Click
         Try
             If McInstanceLock.IsLocked(PageInstanceLeft.Instance) Then
